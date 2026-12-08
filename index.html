@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rainbow Noise</title><link rel="stylesheet" href="style.css"></head>
+<body><main><header><div class="spectrum" aria-hidden="true"></div><h1>Rainbow Noise</h1></header>
+<section class="transport"><div><small>PLAYBACK</small><p role="status" id="status">Stopped</p></div><button id="play">Play</button></section>
+<section><h2>Noise color</h2><div id="presets"><button data-color="white" aria-pressed="true">White</button><button data-color="brown" aria-pressed="false">Brown</button><button data-color="green" aria-pressed="false">Green</button></div><div id="mix"></div></section>
+<section><h2>Sound</h2><div id="sound"></div><label class="switch"><b>Drift</b><input type="checkbox" id="drift"></label></section>
+<footer>Select your speaker or Bluetooth output in your device’s sound settings.</footer></main><script type="module" src="app.mjs"></script></body></html>
