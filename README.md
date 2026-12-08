@@ -1,19 +1,57 @@
 # Rainbow Noise
-Unzip the bundle and open a terminal in the rainbow-noise directory.
+
+Rainbow Noise is a self-contained, offline-first Web Audio noise synthesizer styled as a vintage enamel lab instrument panel ([rainbowfetch.com](https://rainbowfetch.com)).
+
+## Local Run
 
 - Windows — `py -3 -m http.server 8000 --bind 127.0.0.1`
 - macOS and Linux — `python3 -m http.server 8000 --bind 127.0.0.1`
 
-Open http://localhost:8000 on that device. Press Play, choose a color or adjust its mix, and press Stop to fade out. Volume starts at 12%. Actual loudness depends on the speaker and device volume. All three mix sliders at zero gives silence. Warmth and Drift start off.
+Open `http://localhost:8000` in a browser with AudioWorklet support. Press **POWER** to start, mix **White**, **Pink**, **Brown**, and **Green** via the channel faders (or press **SOLO** to isolate one color), shape low-end body with **WARMTH**, and dial **VOLUME** (default `35%`, perceptual square taper ≈ `12.25%` linear gain). Setting all four noise faders to `0%` outputs exact silence.
 
-The browser needs AudioWorklet and a secure context. Serve on localhost on the phone itself, or use trusted HTTPS to an accessible server. A desktop's localhost is local to that desktop. Select a paired Bluetooth speaker in the operating system's media output selector.
+- **Night Dimmer (`NIGHT`)**: Shifts the enamel faceplate into a low-glare warm tungsten dark panel and persists your choice in `localStorage`.
+- **Sleep Timer**: Stepped rotary selector (`OFF`, `15m`, `30m`, `60m`, `90m`) with an audio-thread countdown and a 30-second linear fade-out before stopping cleanly.
+- **Preset Memory**: Saves custom spectrum + warmth blends in `localStorage` without overwriting your current Volume or Sleep Timer.
+- **Installable PWA**: Pre-caches all local assets via `sw.js` for offline / Airplane Mode playback.
 
-## Sound engine
-dsp.mjs owns the persistent mono generator state. Its only inputs are sample rate, a 32-bit seed, normalized controls, and an output span. The worklet generates new Mulberry32 samples for every render quantum. White has flat power density. Brown uses a 32 Hz leaky integrator and an 18 Hz DC blocker. Green is this project's broad 500 Hz band-pass (Q 0.72). Warmth adds broadband noise through a 130 Hz band-pass. Drift moves level up to 4.5% using smoothed random targets spaced approximately 2–6 seconds apart. Control interpolation, soft saturation and transport fades limit abrupt changes and retain peak headroom.
+## Sound Engine & Rust Reference
 
-For a future C++ implementation, preserve unsigned 32-bit PRNG wraparound, filter delay states and control values across callbacks. Use the deterministic JS renderer as a reference. No build step or audio assets.
+`dsp.mjs` owns the persistent mono generator state with zero browser API dependencies. Its only inputs are sample rate, a 32-bit seed, normalized `0..1` controls, and an output span:
+
+- **PRNG**: Deterministic Mulberry32 using unsigned 32-bit wraparound arithmetic.
+- **White**: Flat power density.
+- **Pink**: 5-stage geometric one-pole filter bank (`24, 96, 384, 1536, 6144 Hz`) plus white feedthrough and an `18 Hz` DC blocker, normalized by its closed-form analytical RMS variance.
+- **Brown**: `32 Hz` leaky integrator with an `18 Hz` DC blocker.
+- **Green**: `500 Hz` constant-skirt biquad band-pass (`Q = 0.72`).
+- **Warmth**: `130 Hz` biquad band-pass (`Q = 1.15`) blended into the output proportional to active noise mix.
+- **Control Smoothing & Headroom**: `5 Hz` parameter smoothing (snapped cleanly to initial controls on construction), perceptual `volume * volume` curve, soft `tanh` saturation, and transport gain ramps.
+
+For a future **Rust** implementation, preserve unsigned `u32` Mulberry32 wraparound, `f64` filter delay states and closed-form pink scaling, and cross-check against `dsp.mjs` and `test.mjs` within `~1e-5` floating-point tolerance (plus bit-level spectral parity across 44.1, 48, and 96 kHz).
+
+## Cloudflare Deployment
+
+Deploy directly as Cloudflare Workers Static Assets (zero build step, relative `./` paths):
+
+```sh
+npx wrangler deploy
+```
+
+`.assetsignore` excludes development, test, and documentation files (`test.mjs`, `README.md`, `AGENTS.md`, `wrangler.jsonc`) from published assets, and `_headers` configures `no-cache` for `sw.js` alongside security headers.
 
 ## Verification
-Run `node test.mjs` for seeded spectral, peak and block continuity tests at 44.1, 48 and 96 kHz. Spectral output is dB relative to the 500 Hz band at 125, 500, 1000, 2000 and 4000 Hz.
 
-On a Pixel, run the lock-screen check once on the built-in speaker and once on a paired Bluetooth speaker. Start playback, lock the screen for at least 30 minutes, unlock it, then press Stop. Check that playback continues through lock and unlock, stays on the selected output, and stops cleanly. Record the Pixel model, Android and browser versions, output device, and any gaps or clicks.
+Run the DSP regression suite:
+
+```sh
+node test.mjs
+```
+
+It verifies spectral shape (`125, 500, 1000, 2000, 4000 Hz`), cross-color RMS loudness balance (`±2.5 dB`), Warmth low-end boost, perceptual volume taper, exact zero silence, startup-control snap, finite/bounded samples, 128-frame vs. continuous equivalence at 44.1, 48, and 96 kHz, and deterministic 48 kHz golden sample values.
+
+### Pixel & Bluetooth Check
+
+On a Pixel, run the lock-screen check once on the built-in speaker and once on a paired Bluetooth speaker:
+1. Start playback, lock the screen for at least 30 minutes, verify lock-screen Media Session controls appear and remain responsive.
+2. Verify Bluetooth disconnect pauses playback safely instead of routing loudly to the phone speaker, and **Resume** fades back in smoothly.
+3. Verify the Sleep Timer completes its 30-second fade-out while locked.
+4. Record the Pixel model, Android and browser versions, output device, and any gaps or clicks.

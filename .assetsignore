@@ -1,0 +1,8 @@
+.git
+.gitignore
+.assetsignore
+AGENTS.md
+README.md
+test.mjs
+wrangler.jsonc
+.wrangler

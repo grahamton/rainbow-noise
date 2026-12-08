@@ -1,40 +1,172 @@
 import assert from 'node:assert/strict';
-import {Noise} from './dsp.mjs';
-for(const rate of [44100,48000,96000]){
-  const n=32768, blocks=16;
-  for(const color of ['white','brown','green']){
-    const e=new Noise(rate,123), config={white:0,brown:0,green:0,[color]:1,volume:1};
-    e.set(config);
-    e.render(new Float32Array(rate));
-    // Windowed DFT samples at 9 frequencies per band, averaged over frames.
-    const bands=[125,500,1000,2000,4000], powers=bands.map(()=>0);
-    const out=new Float32Array(n);
-    for(let block=0;block<blocks;block++){
-      e.render(out);
-      assert(out.every(x=>Number.isFinite(x)&&Math.abs(x)<=0.721));
-      const windowed=out.map((v,i)=>v*(0.5-0.5*Math.cos(2*Math.PI*i/n)));
-      bands.forEach((hz,j)=>{
-        for(let k=-4;k<=4;k++){
-          const angle=2*Math.PI*Math.round(hz*2**(k/20)*n/rate)/n;
-          const coeff=2*Math.cos(angle);
-          let a=0,b=0;
-          for(const x of windowed){const y=x+coeff*a-b;b=a;a=y}
-          powers[j]+=a*a+b*b-coeff*a*b;
-        }
-      });
+import { Noise, DEFAULT_CONTROLS } from './dsp.mjs';
+
+function measureBands(engine, rate, n = 32768, blocks = 16) {
+  const bands = [125, 500, 1000, 2000, 4000];
+  const powers = bands.map(() => 0);
+  const out = new Float32Array(n);
+  let sumSq = 0;
+  let total = 0;
+
+  for (let block = 0; block < blocks; block++) {
+    engine.render(out);
+    for (let i = 0; i < out.length; i++) {
+      const s = out[i];
+      assert(Number.isFinite(s) && Math.abs(s) <= 0.721);
+      sumSq += s * s;
     }
-    const db=powers.map(p=>10*Math.log10(p/powers[1]));
-    if(color==='white')assert(Math.max(...db)-Math.min(...db)<3);
-    if(color==='brown')assert(db.slice(2).every((v,i)=>v-db[i+1]<-4 && v-db[i+1]>-8));
-    if(color==='green')assert(db[0]<-5 && db[4]<-9 && db[2]<-1);
-    console.log(rate,color,db.map(x=>x.toFixed(1)).join(' '));
+    total += out.length;
+
+    const windowed = out.map((v, i) => v * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / n)));
+    bands.forEach((hz, j) => {
+      for (let k = -4; k <= 4; k++) {
+        const angle = 2 * Math.PI * Math.round(hz * 2 ** (k / 20) * n / rate) / n;
+        const coeff = 2 * Math.cos(angle);
+        let a = 0;
+        let b = 0;
+        for (const x of windowed) {
+          const y = x + coeff * a - b;
+          b = a;
+          a = y;
+        }
+        powers[j] += a * a + b * b - coeff * a * b;
+      }
+    });
   }
-  const a=new Noise(rate,7), b=new Noise(rate,7);
-  for(const e of [a,b])e.set({white:1,brown:1,green:1,volume:1,warmth:1,drift:1});
-  const whole=new Float32Array(rate*5), split=new Float32Array(whole.length);
-  a.render(whole);
-  for(let i=0;i<split.length;i+=128)b.render(split.subarray(i,i+128));
-  assert.deepEqual(whole,split);
-  assert(whole.every(x=>Number.isFinite(x)&&Math.abs(x)<=0.721));
+
+  return {
+    db: powers.map(p => 10 * Math.log10(p / powers[1])),
+    rms: Math.sqrt(sumSq / total)
+  };
 }
-console.log('PASS: spectra, bounded samples, identical continuous and 128-frame renders.');
+
+assert.deepEqual(DEFAULT_CONTROLS, {
+  white: 1,
+  pink: 0,
+  brown: 0,
+  green: 0,
+  warmth: 0,
+  volume: 0.35
+});
+
+for (const rate of [44100, 48000, 96000]) {
+  const rmsByColor = {};
+
+  for (const color of ['white', 'pink', 'brown', 'green']) {
+    const config = { white: 0, pink: 0, brown: 0, green: 0, [color]: 1, warmth: 0, volume: 1 };
+    const e = new Noise(rate, 123, config);
+    e.render(new Float32Array(rate));
+    const { db, rms } = measureBands(e, rate);
+    rmsByColor[color] = rms;
+
+    if (color === 'white') {
+      assert(Math.max(...db) - Math.min(...db) < 3, `${rate} white spread: ${db}`);
+    }
+    if (color === 'pink') {
+      assert(db[0] > 4 && db[0] < 8, `${rate} pink 125 Hz: ${db[0]}`);
+      assert(
+        db.slice(2).every((v, i) => v - db[i + 1] < -1.5 && v - db[i + 1] > -4.5),
+        `${rate} pink slope: ${db}`
+      );
+    }
+    if (color === 'brown') {
+      assert(
+        db.slice(2).every((v, i) => v - db[i + 1] < -4 && v - db[i + 1] > -8),
+        `${rate} brown slope: ${db}`
+      );
+    }
+    if (color === 'green') {
+      assert(db[0] < -5 && db[4] < -9 && db[2] < -1, `${rate} green shape: ${db}`);
+    }
+
+    console.log(rate, color, db.map(x => x.toFixed(1)).join(' '), `rms=${rms.toFixed(4)}`);
+  }
+
+  for (const color of ['pink', 'brown', 'green']) {
+    const diffDb = 20 * Math.log10(rmsByColor[color] / rmsByColor.white);
+    assert(Math.abs(diffDb) <= 2.5, `${rate} ${color} RMS balance vs white: ${diffDb.toFixed(2)} dB`);
+  }
+
+  // Warmth check: enabling warmth=1 on white boosts 125 Hz relative to 500 Hz by >= 1.5 dB.
+  const dryWhite = new Noise(rate, 99, { white: 1, pink: 0, brown: 0, green: 0, warmth: 0, volume: 1 });
+  dryWhite.render(new Float32Array(rate));
+  const dryDb = measureBands(dryWhite, rate).db;
+
+  const warmWhite = new Noise(rate, 99, { white: 1, pink: 0, brown: 0, green: 0, warmth: 1, volume: 1 });
+  warmWhite.render(new Float32Array(rate));
+  const warmDb = measureBands(warmWhite, rate).db;
+  assert(warmDb[0] - dryDb[0] >= 1.5, `${rate} warmth 125 Hz boost: ${(warmDb[0] - dryDb[0]).toFixed(2)} dB`);
+
+  // Perceptual volume curve check (volume^2).
+  const measureRms = volume => {
+    const e = new Noise(rate, 777, { white: 1, pink: 0, brown: 0, green: 0, warmth: 0, volume });
+    const buf = new Float32Array(rate * 2);
+    e.render(buf);
+    if (volume === 0) {
+      assert(buf.every(s => s === 0), `${rate} volume=0 must produce exact zeros`);
+      return 0;
+    }
+    let sumSq = 0;
+    for (const s of buf) sumSq += s * s;
+    return Math.sqrt(sumSq / buf.length);
+  };
+
+  measureRms(0);
+  const rmsFull = measureRms(1);
+  const rmsHalf = measureRms(0.5);
+  const rmsTenth = measureRms(0.1);
+  assert(Math.abs(20 * Math.log10(rmsHalf / rmsFull) - (-12.0412)) <= 0.2, `${rate} vol=0.5 dB check`);
+  assert(Math.abs(20 * Math.log10(rmsTenth / rmsFull) - (-40)) <= 0.2, `${rate} vol=0.1 dB check`);
+
+  // All-zero mix silence check even with warmth=1 and volume=1.
+  const silentMix = new Noise(rate, 55, { white: 0, pink: 0, brown: 0, green: 0, warmth: 1, volume: 1 });
+  const silentBuf = new Float32Array(rate);
+  silentMix.render(silentBuf);
+  assert(silentBuf.every(s => s === 0), `${rate} all-zero mix must produce exact silence`);
+
+  // Startup snap check: initialControls snaps current state immediately without sweeping from white.
+  const brownInit = { white: 0, pink: 0, brown: 1, green: 0, warmth: 0, volume: 0.5 };
+  const snapped = new Noise(rate, 42, brownInit);
+  assert.equal(snapped.current.brown, 1);
+  assert.equal(snapped.current.white, 0);
+  assert.equal(snapped.current.volume, 0.5);
+
+  const settled = new Noise(rate, 42);
+  settled.set(brownInit);
+  settled.current = { ...settled.target };
+  const snapBuf = new Float32Array(256);
+  const settledBuf = new Float32Array(256);
+  snapped.render(snapBuf);
+  settled.render(settledBuf);
+  assert.deepEqual(snapBuf, settledBuf);
+
+  // Continuous vs 128-frame render bit-exact equivalence across all active controls.
+  const allOn = { white: 1, pink: 1, brown: 1, green: 1, warmth: 1, volume: 1 };
+  const a = new Noise(rate, 7, allOn);
+  const b = new Noise(rate, 7, allOn);
+  const whole = new Float32Array(rate * 5);
+  const split = new Float32Array(whole.length);
+  a.render(whole);
+  for (let i = 0; i < split.length; i += 128) {
+    b.render(split.subarray(i, i + 128));
+  }
+  assert.deepEqual(whole, split);
+  assert(whole.every(x => Number.isFinite(x) && Math.abs(x) <= 0.721));
+}
+
+// Deterministic golden check at 48 kHz for future Rust parity verification.
+const goldenEngineA = new Noise(48000, 123456, {
+  white: 0.4,
+  pink: 0.8,
+  brown: 0.3,
+  green: 0.2,
+  warmth: 0.5,
+  volume: 0.6
+});
+const goldenA = new Float32Array(1000);
+goldenEngineA.render(goldenA);
+assert(Math.abs(goldenA[0] - (-0.012928894720971584)) < 1e-12);
+assert(Math.abs(goldenA[999] - 0.025204386562108994) < 1e-12);
+console.log('48000 golden sample[0]=', goldenA[0].toFixed(9), 'sample[999]=', goldenA[999].toFixed(9));
+
+console.log('PASS: spectra, RMS balance, warmth, volume curve, silence, startup snap, and 128-frame continuity.');
