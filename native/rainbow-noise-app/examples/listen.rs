@@ -3,15 +3,22 @@
 
 use rainbow_noise_app::player::Player;
 use std::io::BufRead;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const HELP: &str = "\
 start | pause | stop            transport (start also resumes)
 white|pink|brown|green N        channel level, 0 to 100
 warmth N | volume N             0 to 100
+timer N                         sleep after N seconds, 0 is off
 level                           meter reading
 wait N                          sleep N seconds
 quit                            stop and exit";
+
+fn report_timer(player: &mut Player) {
+    if player.poll() {
+        println!("sleep timer finished, device released");
+    }
+}
 
 fn main() {
     let mut player = Player::default();
@@ -51,7 +58,16 @@ fn main() {
                 "pause" => player.pause(),
                 "stop" => player.stop(),
                 "level" => {}
-                "wait" => std::thread::sleep(Duration::from_secs_f64(number.unwrap_or(1.0))),
+                "timer" => {
+                    player.set_timer(Duration::from_secs_f64(number.unwrap_or(0.0).max(0.0)))
+                }
+                "wait" => {
+                    let until = Instant::now() + Duration::from_secs_f64(number.unwrap_or(1.0));
+                    while Instant::now() < until {
+                        report_timer(&mut player);
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                }
                 "quit" => break,
                 _ => {
                     println!("{HELP}");
@@ -60,13 +76,18 @@ fn main() {
             }
         }
 
+        report_timer(&mut player);
+        let left = player
+            .timer_remaining()
+            .map(|d| format!(", {:.0} s left", d.as_secs_f64()))
+            .unwrap_or_default();
         let failed = if player.failed() {
             ", DEVICE FAILED"
         } else {
             ""
         };
         println!(
-            "{line:<12} -> {:?}, level {:.4}{failed}",
+            "{line:<12} -> {:?}, level {:.4}{left}{failed}",
             player.state(),
             player.level()
         );

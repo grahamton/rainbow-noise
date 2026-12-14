@@ -1,13 +1,15 @@
-//! What runs inside the audio callback: the noise engine, transport fades and
-//! meter levels. It never allocates, locks or does I/O, and needs no device,
+//! What runs inside the audio callback: the noise engine, sleep timer,
+//! transport fades and meter levels. It never allocates, locks or does I/O, and needs no device,
 //! so it is tested directly.
 
 use noise_dsp::{Controls, Noise};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::time::Duration;
 
 pub const FADE_IN_SECONDS: f64 = 5.0;
 pub const FADE_OUT_SECONDS: f64 = 0.08;
+pub const TIMER_FADE_SECONDS: f64 = 30.0;
 /// Silence written after a fade-out before the stream may be dropped, so the
 /// tail already queued in the device is heard in full.
 const DRAIN_SECONDS: f64 = 0.1;
@@ -23,6 +25,10 @@ pub struct Shared {
     meter_enabled: AtomicBool,
     fading_out: AtomicBool,
     drained: AtomicBool,
+    /// Timer request: a generation in the high half, milliseconds in the low
+    /// half, zero milliseconds meaning off.
+    timer: AtomicU64,
+    timer_expired: AtomicBool,
 }
 
 impl Shared {
@@ -33,6 +39,8 @@ impl Shared {
             meter_enabled: AtomicBool::new(true),
             fading_out: AtomicBool::new(false),
             drained: AtomicBool::new(false),
+            timer: AtomicU64::new(0),
+            timer_expired: AtomicBool::new(false),
         };
         shared.set_controls(controls);
         shared
@@ -75,6 +83,20 @@ impl Shared {
         self.fading_out.store(true, Relaxed);
     }
 
+    /// Restarts the countdown with this much time left, or turns it off.
+    /// Only one thread may call this.
+    pub fn arm_timer(&self, remaining: Option<Duration>) {
+        let millis = remaining.map_or(0, |d| d.as_millis().clamp(1, u32::MAX.into()) as u64);
+        let generation = (self.timer.load(Relaxed) >> 32) + 1;
+        self.timer_expired.store(false, Relaxed);
+        self.timer.store((generation << 32) | millis, Relaxed);
+    }
+
+    /// True once the countdown has ended and its silence has been heard.
+    pub fn timer_expired(&self) -> bool {
+        self.timer_expired.load(Relaxed)
+    }
+
     /// True once a fade-out has finished and been followed by enough silence.
     pub fn drained(&self) -> bool {
         self.drained.load(Relaxed)
@@ -93,6 +115,13 @@ pub struct Renderer {
     fade_out_frames: f64,
     silent_frames: u64,
     drain_frames: u64,
+    rate: u32,
+    /// The last timer request acted on.
+    timer_request: u64,
+    timer_left: Option<u64>,
+    timer_gain: f64,
+    timer_fade_frames: f64,
+    expired_frames: u64,
     meter_sum: f64,
     meter_count: u32,
     meter_window: u32,
@@ -111,6 +140,12 @@ impl Renderer {
             fade_out_frames: FADE_OUT_SECONDS * hz,
             silent_frames: 0,
             drain_frames: (DRAIN_SECONDS * hz) as u64,
+            rate,
+            timer_request: 0,
+            timer_left: None,
+            timer_gain: 1.0,
+            timer_fade_frames: TIMER_FADE_SECONDS * hz,
+            expired_frames: 0,
             meter_sum: 0.0,
             meter_count: 0,
             meter_window: rate / METER_HZ,
@@ -124,6 +159,7 @@ impl Renderer {
         T: Copy + cpal::FromSample<f32>,
     {
         self.noise.set(self.shared.controls());
+        self.read_timer();
         if self.fade_out_step.is_none() && self.shared.fading_out.load(Relaxed) {
             self.fade_out_step = Some(self.gain / self.fade_out_frames);
         }
@@ -131,6 +167,7 @@ impl Renderer {
         for block in output.chunks_mut(BLOCK * channels) {
             let frames = block.len() / channels;
             self.noise.render(&mut self.scratch[..frames]);
+            self.apply_timer(frames);
             self.measure(frames);
 
             for (i, frame) in block.chunks_mut(channels).enumerate() {
@@ -142,6 +179,41 @@ impl Renderer {
 
         if self.silent_frames >= self.drain_frames {
             self.shared.drained.store(true, Relaxed);
+        }
+        if self.expired_frames >= self.drain_frames {
+            self.shared.timer_expired.store(true, Relaxed);
+        }
+    }
+
+    fn read_timer(&mut self) {
+        let request = self.shared.timer.load(Relaxed);
+        if request == self.timer_request {
+            return;
+        }
+        self.timer_request = request;
+        let millis = request & u64::from(u32::MAX);
+        self.timer_left = (millis > 0).then(|| millis * u64::from(self.rate) / 1000);
+        self.expired_frames = 0;
+    }
+
+    /// The last 30 seconds fade linearly to silence. A change of timer part way
+    /// through a fade glides to the new level instead of jumping.
+    fn apply_timer(&mut self, frames: usize) {
+        let max_step = 1.0 / self.fade_out_frames;
+        for sample in &mut self.scratch[..frames] {
+            let target = match &mut self.timer_left {
+                None => 1.0,
+                Some(left) => {
+                    let target = (*left as f64 / self.timer_fade_frames).min(1.0);
+                    *left = left.saturating_sub(1);
+                    target
+                }
+            };
+            self.timer_gain += (target - self.timer_gain).clamp(-max_step, max_step);
+            *sample *= self.timer_gain as f32;
+            if self.timer_left == Some(0) && self.timer_gain == 0.0 {
+                self.expired_frames += 1;
+            }
         }
     }
 
@@ -318,5 +390,63 @@ mod tests {
         shared.set_meter_enabled(false);
         mono(&mut renderer, 0.2);
         assert_eq!(shared.level(), 0.0);
+    }
+
+    /// The gain at `seconds` into a render that began `offset` seconds into
+    /// the stream, averaged over a few samples.
+    fn gain_at(out: &[f32], offset: f64, seconds: f64) -> f32 {
+        let start = (f64::from(RATE) * seconds) as usize;
+        let skip = (f64::from(RATE) * offset) as usize + start;
+        let window = gains(&out[start..start + 100], skip);
+        window.iter().sum::<f32>() / window.len() as f32
+    }
+
+    fn armed(seconds: u64) -> (Arc<Shared>, Renderer) {
+        let (shared, renderer) = setup();
+        shared.arm_timer(Some(Duration::from_secs(seconds)));
+        (shared, renderer)
+    }
+
+    #[test]
+    fn timer_fades_linearly_over_its_last_thirty_seconds() {
+        let (_, mut renderer) = armed(40);
+        let out = mono(&mut renderer, 40.0);
+        assert!((gain_at(&out, 0.0, 9.0) - 1.0).abs() < 1e-3);
+        assert!((gain_at(&out, 0.0, 25.0) - 0.5).abs() < 1e-3);
+        assert!((gain_at(&out, 0.0, 37.0) - 0.1).abs() < 1e-3);
+    }
+
+    #[test]
+    fn timer_ends_in_exact_silence_and_reports_it() {
+        let (shared, mut renderer) = armed(32);
+        mono(&mut renderer, 31.9);
+        assert!(!shared.timer_expired());
+        let tail = mono(&mut renderer, 0.5);
+        assert!(shared.timer_expired());
+        let end = (0.11 * f64::from(RATE)) as usize;
+        assert!(tail[end..].iter().all(|&s| s == 0.0));
+        assert_eq!(shared.level(), 0.0);
+    }
+
+    #[test]
+    fn rearming_or_cancelling_during_the_fade_glides_back() {
+        for remaining in [Some(Duration::from_secs(100)), None] {
+            let (shared, mut renderer) = armed(31);
+            mono(&mut renderer, 20.0);
+            shared.arm_timer(remaining);
+            let out = mono(&mut renderer, 1.0);
+            let early = gain_at(&out, 20.0, 0.0);
+            assert!((early - 0.367).abs() < 0.02, "{early}");
+            assert!((gain_at(&out, 20.0, 0.5) - 1.0).abs() < 1e-4);
+            let ramp = gains(&out[..4000], 20 * RATE as usize);
+            assert!(ramp.windows(2).all(|w| (w[1] - w[0]).abs() < 0.002));
+        }
+    }
+
+    #[test]
+    fn resuming_near_the_end_starts_part_way_down_the_fade() {
+        let (_, mut renderer) = armed(15);
+        let out = mono(&mut renderer, 10.0);
+        assert!((gain_at(&out, 0.0, 6.0) - 0.3).abs() < 1e-3);
     }
 }

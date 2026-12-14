@@ -2,6 +2,7 @@
 //! playing, so a paused or stopped app lets the PC sleep.
 
 use crate::render::{Renderer, Shared};
+use crate::timer::SleepTimer;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 use noise_dsp::Controls;
@@ -12,6 +13,9 @@ use std::time::{Duration, Instant};
 
 /// Longest wait for a fade-out before giving up on a stalled device.
 const FADE_TIMEOUT: Duration = Duration::from_millis(500);
+/// How far past the sleep deadline to wait for the audio countdown before
+/// ending the session anyway, in case the device has stalled.
+const TIMER_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
@@ -34,6 +38,9 @@ pub struct Player {
     meter_hidden: bool,
     state: State,
     output: Option<Output>,
+    timer: SleepTimer,
+    /// Set when the sleep timer ends a session, until `poll` reports it.
+    timer_done: bool,
 }
 
 impl Player {
@@ -43,6 +50,8 @@ impl Player {
             meter_hidden: false,
             state: State::Stopped,
             output: None,
+            timer: SleepTimer::default(),
+            timer_done: false,
         }
     }
 
@@ -78,14 +87,63 @@ impl Player {
         self.output.as_ref().is_some_and(|o| o.failed.load(Relaxed))
     }
 
-    /// Starts or resumes, fading in from silence.
+    /// The selected sleep timer length, zero when off.
+    pub fn timer_length(&self) -> Duration {
+        self.timer.length()
+    }
+
+    /// Time left, or `None` when no countdown is under way.
+    pub fn timer_remaining(&self) -> Option<Duration> {
+        self.timer.remaining(Instant::now())
+    }
+
+    /// Selects a sleep timer length; zero turns it off.
+    pub fn set_timer(&mut self, length: Duration) {
+        let now = Instant::now();
+        self.timer.set(length, now, self.state != State::Stopped);
+        if let Some(output) = &self.output {
+            output.shared.arm_timer(self.timer.remaining(now));
+        }
+    }
+
+    /// Call regularly. Releases the device when the sleep timer ends, and
+    /// returns true once for each time it does.
+    pub fn poll(&mut self) -> bool {
+        let finished = self.state == State::Playing
+            && (self
+                .output
+                .as_ref()
+                .is_some_and(|o| o.shared.timer_expired())
+                || self.timer.overdue(Instant::now(), TIMER_GRACE));
+        if finished {
+            self.finish_timer();
+        }
+        std::mem::take(&mut self.timer_done)
+    }
+
+    fn finish_timer(&mut self) {
+        self.stop();
+        self.timer_done = true;
+    }
+
+    /// Starts or resumes, fading in from silence. If the sleep timer ran out
+    /// while paused, this stops the session instead.
     pub fn start(&mut self) -> Result<(), cpal::Error> {
         if self.state == State::Playing {
             return Ok(());
         }
+        let now = Instant::now();
+        if self.timer.overdue(now, Duration::ZERO) {
+            self.finish_timer();
+            return Ok(());
+        }
+        let mut timer = self.timer;
+        timer.start(now);
         let shared = Arc::new(Shared::new(self.controls));
         shared.set_meter_enabled(!self.meter_hidden);
+        shared.arm_timer(timer.remaining(now));
         self.output = Some(open(shared)?);
+        self.timer = timer;
         self.state = State::Playing;
         Ok(())
     }
@@ -102,6 +160,7 @@ impl Player {
     pub fn stop(&mut self) {
         self.release();
         self.state = State::Stopped;
+        self.timer.clear();
     }
 
     fn release(&mut self) {
