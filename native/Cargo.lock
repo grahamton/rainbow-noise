@@ -5847,6 +5847,7 @@ dependencies = [
  "cpal",
  "gpui-kit",
  "noise-dsp",
+ "serde_json",
  "tray-icon",
 ]
 

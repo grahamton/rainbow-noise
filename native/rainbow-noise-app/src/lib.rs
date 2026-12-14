@@ -3,4 +3,5 @@
 pub mod player;
 pub mod present;
 pub mod render;
+pub mod settings;
 pub mod timer;

@@ -5,14 +5,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants};
+use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{ActiveTheme, Selectable, Theme, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use noise_dsp::Controls;
 use rainbow_noise_app::player::{Player, State};
 use rainbow_noise_app::present;
+use rainbow_noise_app::settings::{self, Preset, Settings};
 use rainbow_noise_app::timer::TIMER_MINUTES;
-use std::time::Duration;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 const ABOUT: &str = "I got tired of hearing the same loop while trying to fall asleep. \
 The eight-hour tracks I found often sounded thin on my phone, too. So I built Rainbow Noise \
@@ -23,22 +29,60 @@ For now, I use it to focus or sleep. Hope you enjoy it too.";
 const VOLUME: usize = 4;
 const WARMTH: usize = 5;
 
+/// How long a control must rest before it is written, so a drag saves once.
+const SAVE_DELAY: Duration = Duration::from_millis(500);
+
 struct Session {
     player: Player,
     timer_done: bool,
     error: Option<String>,
+    presets: Vec<Preset>,
+    /// Where settings are saved, unless the file there must be left alone.
+    path: Option<PathBuf>,
+    /// When the controls last changed, if not yet saved.
+    changed: Option<Instant>,
+    save_failed: bool,
 }
 
 impl Session {
     fn new() -> Self {
-        let mut player = Player::default();
+        let path = settings::default_path();
+        let (saved, writable) = path
+            .as_deref()
+            .map_or((Settings::default(), false), settings::load);
+        let mut player = Player::new(saved.controls);
         // The window has no level meter yet.
         player.set_meter_enabled(false);
         Self {
             player,
             timer_done: false,
             error: None,
+            presets: saved.presets,
+            path: path.filter(|_| writable),
+            changed: None,
+            save_failed: !writable,
         }
+    }
+
+    fn set_controls(&mut self, controls: Controls) {
+        self.player.set_controls(controls);
+        self.changed = Some(Instant::now());
+    }
+
+    fn save(&mut self) {
+        self.changed = None;
+        let Some(path) = &self.path else {
+            return;
+        };
+        let settings = Settings {
+            controls: self.player.controls(),
+            presets: self.presets.clone(),
+        };
+        let result = settings::save(path, &settings);
+        if let Err(error) = &result {
+            eprintln!("could not save settings: {error}");
+        }
+        self.save_failed = result.is_err();
     }
 
     fn value(&self, slider: usize) -> f64 {
@@ -57,7 +101,7 @@ impl Session {
             WARMTH => controls.warmth = value,
             channel => present::set_channel(&mut controls, channel, value),
         }
-        self.player.set_controls(controls);
+        self.set_controls(controls);
     }
 
     fn power(&mut self) {
@@ -75,6 +119,10 @@ impl Session {
 
     /// Returns true if something the window shows may have changed.
     fn tick(&mut self) -> bool {
+        let due = self.changed.is_some_and(|at| at.elapsed() >= SAVE_DELAY);
+        if due {
+            self.save();
+        }
         if self.player.failed() {
             // Never carry on to another device by itself.
             self.player.pause();
@@ -84,7 +132,7 @@ impl Session {
             self.timer_done = true;
             return true;
         }
-        self.player.timer_remaining().is_some()
+        due || self.player.timer_remaining().is_some()
     }
 }
 
@@ -138,18 +186,157 @@ impl Panel {
     fn solo(&mut self, channel: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.session.update(cx, |session, cx| {
             let controls = present::solo(session.player.controls(), channel);
-            session.player.set_controls(controls);
+            session.set_controls(controls);
             cx.notify();
         });
-        for (i, slider) in self
-            .sliders
-            .iter()
-            .enumerate()
-            .take(present::CHANNELS.len())
-        {
+        self.sync_sliders(window, cx);
+    }
+
+    fn sync_sliders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for (i, slider) in self.sliders.iter().enumerate() {
             let value = present::percent(self.session.read(cx).value(i)) as f32;
             slider.update(cx, |slider, cx| slider.set_value(value, window, cx));
         }
+    }
+
+    fn apply_preset(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.session.update(cx, |session, cx| {
+            if let Some(preset) = session.presets.get(index) {
+                let controls = preset.apply(session.player.controls());
+                session.set_controls(controls);
+                cx.notify();
+            }
+        });
+        self.sync_sliders(window, cx);
+    }
+
+    /// Saves the current mix, or renames or deletes the preset at `editing`.
+    fn preset_dialog(&self, editing: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        let session = self.session.clone();
+        let existing = editing.and_then(|i| session.read(cx).presets.get(i).cloned());
+        let mix = existing.as_ref().map_or_else(
+            || settings::mix_of(&session.read(cx).player.controls()),
+            |preset| preset.mix,
+        );
+        let name = existing.map(|preset| preset.name).unwrap_or_default();
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("e.g. Deep Rain")
+                .default_value(name)
+        });
+
+        // Returns false, keeping the dialog open, while the name is empty.
+        let commit: Rc<dyn Fn(&mut App) -> bool> = {
+            let (session, input) = (session.clone(), input.clone());
+            Rc::new(move |cx| {
+                let Some(name) = settings::clean_name(&input.read(cx).value()) else {
+                    return false;
+                };
+                session.update(cx, |session, cx| {
+                    match editing.and_then(|i| session.presets.get_mut(i)) {
+                        Some(preset) => preset.name = name,
+                        None => session.presets.push(Preset { name, mix }),
+                    }
+                    session.save();
+                    cx.notify();
+                });
+                true
+            })
+        };
+
+        let field = input.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let mut footer = DialogFooter::new();
+            if let Some(index) = editing {
+                let session = session.clone();
+                footer = footer.child(Button::new("delete").label("Delete").ghost().on_click(
+                    move |_, window, cx| {
+                        session.update(cx, |session, cx| {
+                            if index < session.presets.len() {
+                                session.presets.remove(index);
+                                session.save();
+                                cx.notify();
+                            }
+                        });
+                        window.close_dialog(cx);
+                    },
+                ));
+            }
+            let save = commit.clone();
+            let enter = commit.clone();
+            footer = footer
+                .child(
+                    Button::new("cancel")
+                        .label("Cancel")
+                        .on_click(|_, window, cx| window.close_dialog(cx)),
+                )
+                .child(Button::new("save").label("Save").primary().on_click(
+                    move |_, window, cx| {
+                        if save(cx) {
+                            window.close_dialog(cx);
+                        }
+                    },
+                ));
+            dialog
+                .title(if editing.is_some() {
+                    "Edit preset"
+                } else {
+                    "Save preset"
+                })
+                .on_ok(move |_, _, cx| enter(cx))
+                .child(
+                    v_flex()
+                        .gap_2()
+                        .child(settings::summary(mix))
+                        .child(Input::new(&field)),
+                )
+                .footer(footer)
+        });
+        input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    fn presets_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let session = self.session.read(cx);
+        let controls = session.player.controls();
+        let presets = session.presets.clone();
+        let muted = cx.theme().muted_foreground;
+
+        let chips: Vec<_> = presets
+            .iter()
+            .enumerate()
+            .map(|(i, preset)| {
+                let active = preset.matches(&controls);
+                h_flex()
+                    .child(
+                        Button::new(("preset", i))
+                            .label(preset.name.clone())
+                            .selected(active)
+                            .when(active, |b| b.primary())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.apply_preset(i, window, cx);
+                            })),
+                    )
+                    .child(Button::new(("preset-edit", i)).label("✎").ghost().on_click(
+                        cx.listener(move |this, _, window, cx| {
+                            this.preset_dialog(Some(i), window, cx);
+                        }),
+                    ))
+            })
+            .collect();
+
+        v_flex()
+            .w_full()
+            .gap_2()
+            .child(h_flex().justify_between().child("Presets").child(
+                Button::new("save-mix").label("Save mix").on_click(
+                    cx.listener(|this, _, window, cx| this.preset_dialog(None, window, cx)),
+                ),
+            ))
+            .child(if chips.is_empty() {
+                div().text_color(muted).child("Save your current mix.")
+            } else {
+                h_flex().flex_wrap().gap_2().children(chips)
+            })
     }
 
     fn channel_strip(&self, channel: usize, cx: &mut Context<Self>) -> impl IntoElement {
@@ -162,7 +349,7 @@ impl Panel {
             .child(name)
             // The slider takes its height from a row: in a column it collapses.
             .child(
-                h_flex().h(px(200.)).justify_center().child(
+                h_flex().h(px(170.)).justify_center().child(
                     Slider::new(&self.sliders[channel])
                         .vertical()
                         .accessibility_label(format!("{name} noise level"))
@@ -251,6 +438,7 @@ impl Render for Panel {
         let controls = session.player.controls();
         let status = match &session.error {
             Some(_) => "AUDIO ERROR · RETRY",
+            None if session.save_failed => "SETTINGS NOT SAVED",
             None => present::status(state, session.player.timer_remaining(), session.timer_done),
         };
         let hint = state == State::Playing && present::is_silent_mix(&controls);
@@ -260,13 +448,11 @@ impl Render for Panel {
             .map(|channel| self.channel_strip(channel, cx).into_any_element())
             .collect();
 
-        v_flex()
-            .size_full()
+        let content = v_flex()
+            .w_full()
             .items_center()
             .gap_4()
             .p_5()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
             .child(
                 h_flex()
                     .w_full()
@@ -288,6 +474,7 @@ impl Render for Panel {
             }))
             .child(self.level_row("Volume", VOLUME, cx))
             .child(self.level_row("Warmth", WARMTH, cx))
+            .child(self.presets_section(cx))
             .child(self.timer_row(cx))
             .child(
                 Button::new("power")
@@ -301,7 +488,15 @@ impl Render for Panel {
                         });
                     })),
             )
-            .child(div().text_color(muted).child(status))
+            .child(div().text_color(muted).child(status));
+
+        div()
+            .id("panel")
+            .size_full()
+            .overflow_y_scroll()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(content)
     }
 }
 
@@ -330,7 +525,7 @@ fn main() {
             .detach();
 
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(None, size(px(420.), px(700.)), cx)),
+                window_bounds: Some(WindowBounds::centered(None, size(px(420.), px(760.)), cx)),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Rainbow Noise".into()),
                     ..Default::default()
@@ -341,7 +536,10 @@ fn main() {
                 // Fade out before the process ends with the window.
                 let closing = session.clone();
                 window.on_window_should_close(cx, move |_, cx| {
-                    closing.update(cx, |session, _| session.player.stop());
+                    closing.update(cx, |session, _| {
+                        session.save();
+                        session.player.stop();
+                    });
                     true
                 });
                 cx.new(|cx| Panel::new(session, window, cx))
