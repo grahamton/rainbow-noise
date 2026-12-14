@@ -1,6 +1,6 @@
 # Rainbow Noise
 
-Rainbow Noise is a self-contained, offline-first Web Audio noise synthesizer styled as a vintage enamel lab instrument panel ([rainbowfetch.com](https://rainbowfetch.com)).
+Rainbow Noise is an offline-first Web Audio sound machine for sleep and focus, styled as a vintage enamel instrument panel ([rainbowfetch.com](https://rainbowfetch.com)).
 
 ## Local Run
 
@@ -10,6 +10,7 @@ Rainbow Noise is a self-contained, offline-first Web Audio noise synthesizer sty
 Open `http://localhost:8000` in a browser with AudioWorklet support. Press **POWER** to start, mix **White**, **Pink**, **Brown**, and **Green** via the channel faders (or press **SOLO** to isolate one color), shape low-end body with **WARMTH**, and dial **VOLUME** (default `35%`, perceptual square taper ≈ `12.25%` linear gain). Setting all four noise faders to `0%` outputs exact silence.
 
 - **Night Dimmer (`NIGHT`)**: Shifts the enamel faceplate into a low-glare warm tungsten dark panel and persists your choice in `localStorage`.
+- **Manual playback**: Press **START** or **RESUME** on the panel to fade in from silence over five seconds.
 - **Sleep Timer**: Stepped rotary selector (`OFF`, `15m`, `30m`, `60m`, `90m`) with an audio-thread countdown and a 30-second linear fade-out before stopping cleanly.
 - **Preset Memory**: Saves custom spectrum + warmth blends in `localStorage` without overwriting your current Volume or Sleep Timer.
 - **Installable PWA**: Pre-caches all local assets via `sw.js` for offline / Airplane Mode playback.
@@ -55,3 +56,18 @@ On a Pixel, run the lock-screen check once on the built-in speaker and once on a
 2. Verify Bluetooth disconnect pauses playback safely instead of routing loudly to the phone speaker, and **Resume** fades back in smoothly.
 3. Verify the Sleep Timer completes its 30-second fade-out while locked.
 4. Record the Pixel model, Android and browser versions, output device, and any gaps or clicks.
+
+#### Pixel 10 Pro results, December 8, 2026
+
+- The install prompt appeared immediately, installation succeeded, and the installed app opened normally.
+- Faders and rotary controls moved smoothly. Preset Memory and light and dark modes looked good.
+- Playback worked once a noise fader was raised. Bluetooth playback, disconnect and resume, and the Sleep Timer passed in the user's test.
+- The Android and browser versions, Bluetooth device, 30-minute lock-screen run, lock-screen media controls, and whether the timer fade finished while locked were not recorded.
+
+**Usability follow-up.** Pressing Power with the noise faders down sounded like playback had failed. Consider an on-panel hint such as “Raise a noise fader to hear playback” when the app is running with the mix at zero. Consider short help text for individual controls that also works on touch screens.
+
+#### Overnight Bluetooth playback, December 9, 2026
+
+- Graham reported that Rainbow Noise played through the night on a Bluetooth speaker with the phone unplugged and the screen off, exceeding the 30-minute Bluetooth playback check.
+- He heard one or two clicks and suspected the Bluetooth connection. The cause is unknown. The speaker model and Android and browser versions were not reported.
+- Still to verify in a screen-off test are playback through the built-in speaker, lock-screen media controls, and the Sleep Timer fade-out.

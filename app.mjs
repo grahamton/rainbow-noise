@@ -5,9 +5,15 @@ const $ = id => document.getElementById(id);
 const COLORS = ['white', 'pink', 'brown', 'green'];
 const TIMER_MINUTES = [0, 15, 30, 60, 90];
 const FADE_SECONDS = 30;
+const FADE_IN_SECONDS = 5;
 const STATE_KEY = 'rainbow-noise-state-v1';
 const PRESETS_KEY = 'rainbow-noise-presets-v1';
 const SCHEME_KEY = 'rainbow-noise-scheme';
+const TIMER_SWEEP = 115;
+// Relative RMS level mapped to the six printed ticks on the meter.
+const VU_REFERENCE_DBFS = -12;
+const VU_SCALE = [[-30, -64], [-20, -42], [-10, -18], [-5, 4], [0, 32], [3, 64]];
+const VU_REST = VU_SCALE[0][1];
 
 const values = loadSavedState();
 let presets = loadPresets();
@@ -20,12 +26,12 @@ let context = null;
 let source = null;
 let gain = null;
 let busy = false;
-let suppressKeepalivePause = false;
+let resumeRequired = false;
 let keepaliveUrl = null;
 let keepaliveAudio = null;
 
-let vuTargetDeg = -42;
-let vuCurrentDeg = -42;
+let vuTargetDeg = VU_REST;
+let vuCurrentDeg = VU_REST;
 let vuRafId = 0;
 
 function clamp01(n, fallback) {
@@ -106,8 +112,6 @@ function syncSchemeUI() {
   }
   const btn = $('night-toggle');
   btn.setAttribute('aria-pressed', String(isDark));
-  btn.setAttribute('aria-label', isDark ? 'Night mode active, switch to day panel' : 'Day mode active, switch to night dimmer');
-  $('night-state').textContent = isDark ? 'NIGHT' : 'DAY';
 }
 
 $('night-toggle').addEventListener('click', () => {
@@ -177,7 +181,7 @@ function updateControlsUI() {
   $('timerValue').textContent = formatTimerLabel(timerStep);
   const timerWrap = timerInput.closest('.rotary');
   if (timerWrap) {
-    const deg = -135 + (timerStep / 4) * 270;
+    const deg = -TIMER_SWEEP + (timerStep / (TIMER_MINUTES.length - 1)) * TIMER_SWEEP * 2;
     timerWrap.style.setProperty('--angle', `${deg.toFixed(1)}deg`);
   }
   for (const btn of document.querySelectorAll('[data-timer-step]')) {
@@ -224,6 +228,7 @@ function bindRotary(id, onStepChange) {
   let dragging = false;
 
   wrap.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     dragging = true;
     startY = e.clientY;
@@ -371,6 +376,13 @@ async function handleTimerExpired() {
   updateTimerDisplay();
 }
 
+const aboutButton = $('open-about');
+const aboutDialog = $('about-dialog');
+if (aboutButton && aboutDialog) {
+  aboutButton.addEventListener('click', () => aboutDialog.showModal());
+  aboutDialog.addEventListener('close', () => aboutButton.focus());
+}
+
 // Custom presets + native <dialog>.
 function presetMatchesCurrent(preset) {
   return (
@@ -398,7 +410,7 @@ function renderPresets() {
   if (presets.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'preset-empty';
-    empty.textContent = 'Mix your blend above and press + SAVE.';
+    empty.textContent = 'Save your current mix.';
     list.append(empty);
     return;
   }
@@ -536,9 +548,7 @@ function ensureKeepaliveAudio() {
   keepaliveAudio.volume = 0.001;
 
   keepaliveAudio.addEventListener('pause', () => {
-    if (!suppressKeepalivePause && context && context.state === 'running') {
-      context.suspend().catch(() => {});
-    }
+    if (keepaliveAudio.paused) pausePlayback();
   });
   return keepaliveAudio;
 }
@@ -571,19 +581,9 @@ function setMediaPlaybackState(state) {
 }
 
 if ('mediaSession' in navigator) {
-  navigator.mediaSession.setActionHandler('play', () => {
-    if (!context || context.state !== 'running') {
-      togglePlayback();
-    }
-  });
-  navigator.mediaSession.setActionHandler('pause', async () => {
-    if (context && context.state === 'running') {
-      suppressKeepalivePause = true;
-      keepaliveAudio?.pause();
-      suppressKeepalivePause = false;
-      await context.suspend();
-    }
-  });
+  // Media play events can also come from devices. Start and resume from the panel.
+  navigator.mediaSession.setActionHandler('play', () => {});
+  navigator.mediaSession.setActionHandler('pause', pausePlayback);
   navigator.mediaSession.setActionHandler('stop', () => {
     if (context) {
       stopPlayback();
@@ -597,13 +597,13 @@ function startVuLoop() {
   const needle = $('vu-needle');
   const tick = () => {
     if (document.hidden || !context || context.state !== 'running') {
-      vuTargetDeg = -42;
+      vuTargetDeg = VU_REST;
     }
     const coeff = vuTargetDeg > vuCurrentDeg ? 0.28 : 0.1;
     vuCurrentDeg += (vuTargetDeg - vuCurrentDeg) * coeff;
     needle.style.transform = `rotate(${vuCurrentDeg.toFixed(2)}deg)`;
 
-    if (!document.hidden && (context?.state === 'running' || Math.abs(vuCurrentDeg - (-42)) > 0.15)) {
+    if (!document.hidden && (context?.state === 'running' || Math.abs(vuCurrentDeg - VU_REST) > 0.15)) {
       vuRafId = requestAnimationFrame(tick);
     } else {
       vuRafId = 0;
@@ -613,9 +613,19 @@ function startVuLoop() {
 }
 
 function setVuFromRms(rms) {
-  const db = 20 * Math.log10(Math.max(rms, 1e-4));
-  const norm = Math.max(0, Math.min(1, (db + 45) / 42));
-  vuTargetDeg = -42 + norm * 80;
+  const db = 20 * Math.log10(Math.max(rms, 1e-4)) - VU_REFERENCE_DBFS;
+  const [minimum, rest] = VU_SCALE[0];
+  const [maximum, full] = VU_SCALE.at(-1);
+  if (db <= minimum) {
+    vuTargetDeg = rest;
+  } else if (db >= maximum) {
+    vuTargetDeg = full;
+  } else {
+    const upper = VU_SCALE.findIndex(([level]) => db <= level);
+    const [low, lowAngle] = VU_SCALE[upper - 1];
+    const [high, highAngle] = VU_SCALE[upper];
+    vuTargetDeg = lowAngle + (db - low) / (high - low) * (highAngle - lowAngle);
+  }
   startVuLoop();
 }
 
@@ -635,6 +645,28 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // Transport lifecycle.
+function fadeIn() {
+  const now = context.currentTime;
+  muteOutput(now);
+  gain.gain.linearRampToValueAtTime(1, now + FADE_IN_SECONDS);
+  resumeRequired = false;
+}
+
+function muteOutput(now = context.currentTime) {
+  if (!gain) return;
+  gain.gain.cancelScheduledValues(now);
+  gain.gain.setValueAtTime(0, now);
+}
+
+function pausePlayback() {
+  if (!context || context.state === 'closed') return;
+  resumeRequired = true;
+  muteOutput();
+  keepaliveAudio?.pause();
+  if (context.state !== 'suspended') context.suspend().catch(() => {});
+  updateTransportUI();
+}
+
 function updateTransportUI() {
   const playBtn = $('play');
   const playLabel = $('play-label');
@@ -647,12 +679,12 @@ function updateTransportUI() {
     playBtn.setAttribute('aria-pressed', 'false');
     lamp.dataset.state = 'stopped';
     setMediaPlaybackState('none');
-    vuTargetDeg = -42;
+    vuTargetDeg = VU_REST;
     startVuLoop();
     return;
   }
 
-  if (context.state === 'running') {
+  if (context.state === 'running' && !resumeRequired) {
     statusEl.textContent = 'ACTIVE';
     playLabel.textContent = 'STOP';
     playBtn.setAttribute('aria-pressed', 'true');
@@ -665,7 +697,7 @@ function updateTransportUI() {
     playBtn.setAttribute('aria-pressed', 'false');
     lamp.dataset.state = 'paused';
     setMediaPlaybackState('paused');
-    vuTargetDeg = -42;
+    vuTargetDeg = VU_REST;
     startVuLoop();
   }
 }
@@ -675,13 +707,10 @@ async function closeAudio() {
   context = null;
   source = null;
   gain = null;
+  resumeRequired = false;
   stopTimerTicker();
   timerEndMs = 0;
-  if (keepaliveAudio) {
-    suppressKeepalivePause = true;
-    keepaliveAudio.pause();
-    suppressKeepalivePause = false;
-  }
+  keepaliveAudio?.pause();
   if (old && old.state !== 'closed') {
     await old.close();
   }
@@ -709,26 +738,20 @@ async function stopPlayback() {
 
 async function togglePlayback() {
   if (busy) return;
+  if (context?.state === 'running' && !resumeRequired) return stopPlayback();
   busy = true;
   $('play').disabled = true;
   try {
-    if (context && context.state === 'running') {
-      const now = context.currentTime;
-      gain.gain.cancelAndHoldAtTime(now);
-      gain.gain.linearRampToValueAtTime(0, now + 0.08);
-      await new Promise(resolve => setTimeout(resolve, 100));
-      await closeAudio();
-      updateTransportUI();
-    } else if (context) {
-      ensureKeepaliveAudio().play().catch(() => {});
-      if (gain) {
-        const now = context.currentTime;
-        gain.gain.cancelAndHoldAtTime(now);
-        gain.gain.setValueAtTime(0, now);
-        gain.gain.linearRampToValueAtTime(1, now + 0.12);
+    if (context) {
+      if (timerEndMs && timerEndMs <= Date.now()) {
+        await handleTimerExpired();
+        return;
       }
+      muteOutput();
+      ensureKeepaliveAudio().play().catch(() => {});
       await context.resume();
       syncRemainingTimerToWorklet();
+      if (context?.state === 'running') fadeIn();
       if (timerEndMs > 0) startTimerTicker();
       updateTransportUI();
     } else {
@@ -756,7 +779,7 @@ async function togglePlayback() {
       gain = context.createGain();
       gain.gain.value = 0;
       source.connect(gain).connect(context.destination);
-      gain.gain.linearRampToValueAtTime(1, context.currentTime + 0.12);
+      if (context.state === 'running') fadeIn();
 
       const active = context;
       source.port.onmessage = e => {
@@ -780,7 +803,11 @@ async function togglePlayback() {
 
       context.onstatechange = () => {
         if (context !== active) return;
-        updateTransportUI();
+        if (active.state === 'interrupted' || active.state === 'suspended') {
+          pausePlayback();
+        } else {
+          updateTransportUI();
+        }
       };
 
       if (TIMER_MINUTES[timerStep] > 0) {
@@ -799,7 +826,16 @@ async function togglePlayback() {
   }
 }
 
-$('play').addEventListener('click', togglePlayback);
+$('play').addEventListener('click', event => {
+  if (event.isTrusted) togglePlayback();
+});
+
+window.addEventListener('pagehide', () => {
+  if (!context) return;
+  muteOutput();
+  closeAudio().catch(() => {});
+  updateTransportUI();
+});
 
 // Initial UI sync & offline Service Worker registration.
 updateControlsUI();

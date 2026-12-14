@@ -1,6 +1,10 @@
 {
   "name": "rainbow-noise",
   "compatibility_date": "2026-12-08",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "noise.rainbowfetch.com", "custom_domain": true }
+  ],
   "assets": {
     "directory": "./",
     "not_found_handling": "none"

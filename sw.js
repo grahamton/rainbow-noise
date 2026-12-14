@@ -1,9 +1,9 @@
-const CACHE = 'rainbow-noise-v2';
+const CACHE = 'rainbow-noise-v9';
 const ASSETS = [
   './',
   './index.html',
-  './style.css',
-  './app.mjs',
+  './style.css?v=9',
+  './app.mjs?v=9',
   './dsp.mjs',
   './worklet.mjs',
   './manifest.webmanifest',
