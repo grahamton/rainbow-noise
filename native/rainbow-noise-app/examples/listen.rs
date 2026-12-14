@@ -1,0 +1,74 @@
+//! Listening harness for the audio engine. Run `cargo run --example listen`,
+//! then type commands. Starts at the default 35% volume.
+
+use rainbow_noise_app::player::Player;
+use std::io::BufRead;
+use std::time::Duration;
+
+const HELP: &str = "\
+start | pause | stop            transport (start also resumes)
+white|pink|brown|green N        channel level, 0 to 100
+warmth N | volume N             0 to 100
+level                           meter reading
+wait N                          sleep N seconds
+quit                            stop and exit";
+
+fn main() {
+    let mut player = Player::default();
+    println!("{HELP}");
+
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let mut words = line.split_whitespace();
+        let Some(command) = words.next() else {
+            continue;
+        };
+        let number = words.next().and_then(|w| w.parse::<f64>().ok());
+        let mut controls = player.controls();
+        let control = match command {
+            "white" => Some(&mut controls.white),
+            "pink" => Some(&mut controls.pink),
+            "brown" => Some(&mut controls.brown),
+            "green" => Some(&mut controls.green),
+            "warmth" => Some(&mut controls.warmth),
+            "volume" => Some(&mut controls.volume),
+            _ => None,
+        };
+
+        if let Some(control) = control {
+            let Some(percent) = number else {
+                println!("usage: {command} N");
+                continue;
+            };
+            *control = (percent / 100.0).clamp(0.0, 1.0);
+            player.set_controls(controls);
+        } else {
+            match command {
+                "start" => {
+                    if let Err(error) = player.start() {
+                        println!("could not start: {error}");
+                    }
+                }
+                "pause" => player.pause(),
+                "stop" => player.stop(),
+                "level" => {}
+                "wait" => std::thread::sleep(Duration::from_secs_f64(number.unwrap_or(1.0))),
+                "quit" => break,
+                _ => {
+                    println!("{HELP}");
+                    continue;
+                }
+            }
+        }
+
+        let failed = if player.failed() {
+            ", DEVICE FAILED"
+        } else {
+            ""
+        };
+        println!(
+            "{line:<12} -> {:?}, level {:.4}{failed}",
+            player.state(),
+            player.level()
+        );
+    }
+}
