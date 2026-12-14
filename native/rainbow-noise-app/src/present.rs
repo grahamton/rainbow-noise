@@ -1,0 +1,123 @@
+//! What the window shows, worked out without any interface code so it can be
+//! tested. Wording and rules follow `app.mjs`.
+
+use crate::player::State;
+use crate::render::TIMER_FADE_SECONDS;
+use noise_dsp::Controls;
+use std::time::Duration;
+
+pub const CHANNELS: [&str; 4] = ["White", "Pink", "Brown", "Green"];
+
+pub fn channel(controls: &Controls, index: usize) -> f64 {
+    [
+        controls.white,
+        controls.pink,
+        controls.brown,
+        controls.green,
+    ][index]
+}
+
+pub fn set_channel(controls: &mut Controls, index: usize, value: f64) {
+    let slot = match index {
+        0 => &mut controls.white,
+        1 => &mut controls.pink,
+        2 => &mut controls.brown,
+        _ => &mut controls.green,
+    };
+    *slot = value;
+}
+
+pub fn percent(value: f64) -> u32 {
+    (value * 100.0).round() as u32
+}
+
+/// One colour at full and the other three silent.
+pub fn solo(mut controls: Controls, index: usize) -> Controls {
+    for i in 0..CHANNELS.len() {
+        set_channel(&mut controls, i, if i == index { 1.0 } else { 0.0 });
+    }
+    controls
+}
+
+pub fn is_solo(controls: &Controls, index: usize) -> bool {
+    (0..CHANNELS.len()).all(|i| percent(channel(controls, i)) == if i == index { 100 } else { 0 })
+}
+
+pub fn is_silent_mix(controls: &Controls) -> bool {
+    (0..CHANNELS.len()).all(|i| percent(channel(controls, i)) == 0)
+}
+
+pub fn power_label(state: State) -> &'static str {
+    match state {
+        State::Stopped => "Start",
+        State::Playing => "Stop",
+        State::Paused => "Resume",
+    }
+}
+
+pub fn status(state: State, remaining: Option<Duration>, timer_done: bool) -> &'static str {
+    let fading = remaining.is_some_and(|d| !d.is_zero() && d.as_secs_f64() <= TIMER_FADE_SECONDS);
+    match state {
+        State::Playing if fading => "FADING OUT",
+        State::Playing => "ACTIVE",
+        State::Paused => "PAUSED",
+        State::Stopped if timer_done => "TIMER DONE",
+        State::Stopped => "STANDBY",
+    }
+}
+
+/// `MM:SS`, rounded up so a full countdown reads its whole length.
+pub fn countdown(remaining: Option<Duration>) -> String {
+    let Some(remaining) = remaining else {
+        return "--:--".into();
+    };
+    let seconds = remaining.as_millis().div_ceil(1000);
+    format!("{:02}:{:02}", seconds / 60, seconds % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn solo_isolates_one_colour_and_keeps_the_rest() {
+        let start = Controls {
+            warmth: 0.4,
+            ..Controls::default()
+        };
+        let pink = solo(start, 1);
+        assert!(is_solo(&pink, 1) && !is_solo(&pink, 0));
+        assert_eq!((pink.warmth, pink.volume), (0.4, 0.35));
+        assert!(is_solo(&solo(pink, 1), 1), "solo is not a toggle");
+        assert!(!is_silent_mix(&pink));
+    }
+
+    #[test]
+    fn a_blend_is_not_a_solo_and_zero_is_silent() {
+        let mut controls = Controls::default();
+        set_channel(&mut controls, 2, 0.5);
+        assert!((0..4).all(|i| !is_solo(&controls, i)));
+        set_channel(&mut controls, 0, 0.0);
+        set_channel(&mut controls, 2, 0.004);
+        assert!(is_silent_mix(&controls));
+    }
+
+    #[test]
+    fn countdown_rounds_up() {
+        assert_eq!(countdown(None), "--:--");
+        assert_eq!(countdown(Some(Duration::from_millis(899_001))), "15:00");
+        assert_eq!(countdown(Some(Duration::from_secs(90 * 60))), "90:00");
+        assert_eq!(countdown(Some(Duration::ZERO)), "00:00");
+    }
+
+    #[test]
+    fn status_and_power_follow_the_transport() {
+        let soon = Some(Duration::from_secs(20));
+        assert_eq!(status(State::Playing, soon, false), "FADING OUT");
+        assert_eq!(status(State::Playing, None, false), "ACTIVE");
+        assert_eq!(status(State::Paused, soon, false), "PAUSED");
+        assert_eq!(status(State::Stopped, None, true), "TIMER DONE");
+        assert_eq!(status(State::Stopped, None, false), "STANDBY");
+        assert_eq!(power_label(State::Paused), "Resume");
+    }
+}

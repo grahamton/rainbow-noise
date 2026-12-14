@@ -6,11 +6,11 @@ version.workspace = true
 publish.workspace = true
 
 [dependencies]
+gpui-kit = "1.0.0"
 cpal = "0.18.2"
 noise-dsp = { version = "0.1.0", path = "../noise-dsp" }
 
 [dev-dependencies]
 anyhow = "1.0.105"
 async-channel = "2.5.0"
-gpui-kit = "1.0.0"
 tray-icon = "0.28.0"
