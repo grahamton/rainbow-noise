@@ -1,0 +1,9 @@
+[workspace]
+resolver = "3"
+members = ["noise-dsp", "rainbow-noise-app"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+version = "0.1.0"
+publish = false
