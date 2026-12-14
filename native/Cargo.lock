@@ -5846,9 +5846,11 @@ dependencies = [
  "async-channel",
  "cpal",
  "gpui-kit",
+ "image",
  "noise-dsp",
  "serde_json",
  "tray-icon",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

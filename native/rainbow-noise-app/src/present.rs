@@ -66,6 +66,20 @@ pub fn status(state: State, remaining: Option<Duration>, timer_done: bool) -> &'
     }
 }
 
+/// The tray menu's Pause or Resume item, and whether it can be chosen.
+pub fn tray_toggle(state: State) -> (&'static str, bool) {
+    match state {
+        State::Stopped => ("Pause", false),
+        State::Playing => ("Pause", true),
+        State::Paused => ("Resume", true),
+    }
+}
+
+/// Closing the window leaves the app in the tray while there is a session.
+pub fn keeps_running_when_closed(state: State) -> bool {
+    state != State::Stopped
+}
+
 /// `MM:SS`, rounded up so a full countdown reads its whole length.
 pub fn countdown(remaining: Option<Duration>) -> String {
     let Some(remaining) = remaining else {
@@ -119,5 +133,15 @@ mod tests {
         assert_eq!(status(State::Stopped, None, true), "TIMER DONE");
         assert_eq!(status(State::Stopped, None, false), "STANDBY");
         assert_eq!(power_label(State::Paused), "Resume");
+    }
+
+    #[test]
+    fn the_tray_follows_the_session() {
+        assert_eq!(tray_toggle(State::Playing), ("Pause", true));
+        assert_eq!(tray_toggle(State::Paused), ("Resume", true));
+        assert!(!tray_toggle(State::Stopped).1);
+        assert!(keeps_running_when_closed(State::Playing));
+        assert!(keeps_running_when_closed(State::Paused));
+        assert!(!keeps_running_when_closed(State::Stopped));
     }
 }

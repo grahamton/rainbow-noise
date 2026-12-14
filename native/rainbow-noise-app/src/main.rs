@@ -1,5 +1,5 @@
-//! The Rainbow Noise window. Playback lives in `Session`, outside the view, so
-//! that it can outlive the window once there is a tray icon (NOISE-9).
+//! The Rainbow Noise app. Playback lives in `Session`, outside the view, so
+//! that it carries on in the tray when the window is closed.
 
 // No console window behind release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -12,6 +12,7 @@ use gpui_kit::component::{ActiveTheme, Selectable, Theme, WindowExt, h_flex, v_f
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use noise_dsp::Controls;
+use rainbow_noise_app::instance;
 use rainbow_noise_app::player::{Player, State};
 use rainbow_noise_app::present;
 use rainbow_noise_app::settings::{self, Preset, Settings};
@@ -19,6 +20,9 @@ use rainbow_noise_app::timer::TIMER_MINUTES;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use tray::{Command, Tray};
+
+mod tray;
 
 const ABOUT: &str = "I got tired of hearing the same loop while trying to fall asleep. \
 The eight-hour tracks I found often sounded thin on my phone, too. So I built Rainbow Noise \
@@ -114,6 +118,15 @@ impl Session {
         if let Err(error) = self.player.start() {
             eprintln!("could not start audio: {error}");
             self.error = Some(error.to_string());
+        }
+    }
+
+    /// The tray menu's item. It does nothing when stopped.
+    fn pause_or_resume(&mut self) {
+        match self.player.state() {
+            State::Playing => self.player.pause(),
+            State::Paused => self.power(),
+            State::Stopped => {}
         }
     }
 
@@ -500,12 +513,131 @@ impl Render for Panel {
     }
 }
 
+/// The window, if one is open. The app can run without it.
+#[derive(Default)]
+struct MainWindow {
+    handle: Option<AnyWindowHandle>,
+    opening: bool,
+}
+
+impl Global for MainWindow {}
+
+fn show_window(session: Entity<Session>, cx: &mut App) {
+    let main = cx.global::<MainWindow>();
+    if main.opening {
+        return;
+    }
+    if let Some(handle) = main.handle
+        && handle
+            .update(cx, |_, window, _| window.activate_window())
+            .is_ok()
+    {
+        return;
+    }
+
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::centered(None, size(px(420.), px(760.)), cx)),
+        titlebar: Some(TitlebarOptions {
+            title: Some("Rainbow Noise".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    cx.global_mut::<MainWindow>().opening = true;
+    let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+        let closing = session.clone();
+        window.on_window_should_close(cx, move |_, cx| {
+            closing.update(cx, |session, _| session.save());
+            true
+        });
+        cx.new(|cx| Panel::new(session, window, cx))
+    });
+    cx.spawn(async move |cx| {
+        let result = opened.await;
+        cx.update(|cx| {
+            let main = cx.global_mut::<MainWindow>();
+            main.opening = false;
+            match result {
+                Ok((handle, _)) => main.handle = Some(handle),
+                Err(error) => eprintln!("could not open the window: {error}"),
+            }
+        });
+    })
+    .detach();
+}
+
+fn quit(session: &Entity<Session>, cx: &mut App) {
+    session.update(cx, |session, _| {
+        session.save();
+        session.player.stop();
+    });
+    cx.quit();
+}
+
 fn main() {
+    // Carry on without the single-copy check if Windows refuses it.
+    let instance = match instance::claim("RainbowNoise") {
+        Ok(Some(instance)) => Some(instance),
+        Ok(None) => return,
+        Err(error) => {
+            eprintln!("could not check for another copy: {error}");
+            None
+        }
+    };
+
+    let (commands, received) = async_channel::unbounded();
+    if let Some(instance) = instance {
+        let commands = commands.clone();
+        std::thread::spawn(move || {
+            while instance.wait_for_show(None) {
+                let _ = commands.try_send(Command::Show);
+            }
+        });
+    }
+
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
-        .run(|cx| {
+        .with_quit_mode(QuitMode::Explicit)
+        .run(move |cx| {
             gpui_kit::init(cx);
+            cx.set_global(MainWindow::default());
             let session = cx.new(|_| Session::new());
+
+            let tray = Tray::new(commands)
+                .inspect_err(|error| eprintln!("could not create the tray icon: {error}"))
+                .ok();
+            let has_tray = tray.is_some();
+            if let Some(tray) = tray {
+                cx.observe(&session, move |session, cx| {
+                    tray.show_state(session.read(cx).player.state());
+                })
+                .detach();
+            }
+
+            // Without a tray icon there would be no way back, so closing quits.
+            let closed = session.clone();
+            cx.on_window_closed(move |cx, _| {
+                let state = closed.read(cx).player.state();
+                if !has_tray || !present::keeps_running_when_closed(state) {
+                    quit(&closed, cx);
+                }
+            })
+            .detach();
+
+            let commanded = session.clone();
+            cx.spawn(async move |cx| {
+                while let Ok(command) = received.recv().await {
+                    cx.update(|cx| match command {
+                        Command::Show => show_window(commanded.clone(), cx),
+                        Command::PauseOrResume => commanded.update(cx, |session, cx| {
+                            session.pause_or_resume();
+                            cx.notify();
+                        }),
+                        Command::Quit => quit(&commanded, cx),
+                    });
+                }
+            })
+            .detach();
 
             let ticking = session.clone();
             cx.spawn(async move |cx| {
@@ -524,26 +656,6 @@ fn main() {
             })
             .detach();
 
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(None, size(px(420.), px(760.)), cx)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Rainbow Noise".into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            };
-            gpui_kit::open_window(options, cx, move |window, cx| {
-                // Fade out before the process ends with the window.
-                let closing = session.clone();
-                window.on_window_should_close(cx, move |_, cx| {
-                    closing.update(cx, |session, _| {
-                        session.save();
-                        session.player.stop();
-                    });
-                    true
-                });
-                cx.new(|cx| Panel::new(session, window, cx))
-            })
-            .detach_and_log_err(cx);
+            show_window(session, cx);
         });
 }

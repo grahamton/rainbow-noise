@@ -10,8 +10,15 @@ gpui-kit = "1.0.0"
 serde_json = "1"
 cpal = "0.18.2"
 noise-dsp = { version = "0.1.0", path = "../noise-dsp" }
+async-channel = "2.5.0"
+image = { version = "0.25", default-features = false, features = ["png"] }
+tray-icon = "0.28.0"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 anyhow = "1.0.105"
-async-channel = "2.5.0"
-tray-icon = "0.28.0"
