@@ -56,14 +56,48 @@ pub fn power_label(state: State) -> &'static str {
     }
 }
 
-pub fn status(state: State, remaining: Option<Duration>, timer_done: bool) -> &'static str {
+/// The line under the title.
+pub fn subtitle(
+    state: State,
+    remaining: Option<Duration>,
+    timer_minutes: u64,
+    timer_done: bool,
+) -> String {
     let fading = remaining.is_some_and(|d| !d.is_zero() && d.as_secs_f64() <= TIMER_FADE_SECONDS);
     match state {
-        State::Playing if fading => "FADING OUT",
-        State::Playing => "ACTIVE",
-        State::Paused => "PAUSED",
-        State::Stopped if timer_done => "TIMER DONE",
-        State::Stopped => "STANDBY",
+        State::Playing if fading => "Fading out".into(),
+        State::Playing if remaining.is_some() => {
+            format!("Playing · stops in {}", countdown(remaining))
+        }
+        State::Playing => "Playing".into(),
+        State::Paused => "Paused".into(),
+        State::Stopped if timer_done => "Timer done".into(),
+        State::Stopped if timer_minutes > 0 => format!("Ready · {timer_minutes} min timer"),
+        State::Stopped => "Ready".into(),
+    }
+}
+
+/// The colour the window takes, and the fallback media title names: the
+/// loudest, the first of them in a tie.
+pub fn strongest(controls: &Controls) -> usize {
+    (1..CHANNELS.len()).fold(0, |best, i| {
+        if channel(controls, i) > channel(controls, best) {
+            i
+        } else {
+            best
+        }
+    })
+}
+
+/// The name in large type: a matching preset, a single colour, or a blend.
+pub fn window_title(controls: &Controls, presets: &[Preset]) -> String {
+    let preset = presets.iter().any(|p| p.matches(controls));
+    let mut audible = (0..CHANNELS.len()).filter(|&i| percent(channel(controls, i)) > 0);
+    // Alone at any level, a colour is that noise, not a blend.
+    let alone = audible.next().filter(|_| audible.next().is_none());
+    match alone {
+        Some(i) if !preset => format!("{} noise", CHANNELS[i]),
+        _ => media_title(controls, presets),
     }
 }
 
@@ -87,14 +121,7 @@ pub fn media_title(controls: &Controls, presets: &[Preset]) -> String {
     if let Some(preset) = presets.iter().find(|p| p.matches(controls)) {
         return preset.name.clone();
     }
-    // Ties go to the first colour, as on the web.
-    let strongest = (1..CHANNELS.len()).fold(0, |best, i| {
-        if channel(controls, i) > channel(controls, best) {
-            i
-        } else {
-            best
-        }
-    });
+    let strongest = strongest(controls);
     if channel(controls, strongest) > 0.0 {
         format!("{} Blend", CHANNELS[strongest])
     } else {
@@ -147,14 +174,42 @@ mod tests {
     }
 
     #[test]
-    fn status_and_power_follow_the_transport() {
+    fn the_subtitle_and_power_follow_the_transport() {
         let soon = Some(Duration::from_secs(20));
-        assert_eq!(status(State::Playing, soon, false), "FADING OUT");
-        assert_eq!(status(State::Playing, None, false), "ACTIVE");
-        assert_eq!(status(State::Paused, soon, false), "PAUSED");
-        assert_eq!(status(State::Stopped, None, true), "TIMER DONE");
-        assert_eq!(status(State::Stopped, None, false), "STANDBY");
+        let later = Some(Duration::from_secs(90));
+        assert_eq!(subtitle(State::Playing, soon, 15, false), "Fading out");
+        assert_eq!(
+            subtitle(State::Playing, later, 15, false),
+            "Playing · stops in 01:30"
+        );
+        assert_eq!(subtitle(State::Playing, None, 0, false), "Playing");
+        assert_eq!(subtitle(State::Paused, soon, 15, false), "Paused");
+        assert_eq!(subtitle(State::Stopped, None, 15, true), "Timer done");
+        assert_eq!(
+            subtitle(State::Stopped, None, 30, false),
+            "Ready · 30 min timer"
+        );
+        assert_eq!(subtitle(State::Stopped, None, 0, false), "Ready");
         assert_eq!(power_label(State::Paused), "Resume");
+    }
+
+    #[test]
+    fn the_window_title_names_a_single_colour() {
+        let mut controls = solo(Controls::default(), 1);
+        assert_eq!(
+            (strongest(&controls), window_title(&controls, &[])),
+            (1, "Pink noise".into())
+        );
+        set_channel(&mut controls, 1, 0.45);
+        assert_eq!(window_title(&controls, &[]), "Pink noise");
+        set_channel(&mut controls, 1, 1.0);
+        set_channel(&mut controls, 2, 0.5);
+        assert_eq!(window_title(&controls, &[]), "Pink Blend");
+        let presets = [Preset {
+            name: "deep".into(),
+            mix: [0.0, 1.0, 0.5, 0.0, 0.0],
+        }];
+        assert_eq!(window_title(&controls, &presets), "deep");
     }
 
     #[test]

@@ -4,11 +4,13 @@
 // No console window behind release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
-use gpui_kit::component::{ActiveTheme, Selectable, Theme, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme, Icon, IconName, Selectable, Sizable, Size, WindowExt, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use media::Media;
@@ -22,9 +24,11 @@ use rainbow_noise_app::timer::TIMER_MINUTES;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use theme::{PALETTES, Palette, color};
 use tray::{Command, Tray};
 
 mod media;
+mod theme;
 mod tray;
 
 const ABOUT: &str = "I got tired of hearing the same loop while trying to fall asleep. \
@@ -216,9 +220,19 @@ impl Session {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Drawer {
+    Mix,
+    Timer,
+    Presets,
+}
+
 struct Panel {
     session: Entity<Session>,
     sliders: [Entity<SliderState>; 6],
+    drawer: Option<Drawer>,
+    /// The colour the window is tinted with.
+    mode: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -249,16 +263,24 @@ impl Panel {
                 })
             })
             .collect();
-        subscriptions.push(cx.observe(&session, |_, _, cx| cx.notify()));
-        // Follow the Windows light or dark setting, now and when it changes.
-        Theme::sync_system_appearance(Some(window), cx);
-        subscriptions.push(cx.observe_window_appearance(window, |_, window, cx| {
-            Theme::sync_system_appearance(Some(window), cx);
-        }));
+        let mode = present::strongest(&session.read(cx).player.controls());
+        theme::apply(PALETTES[mode], Some(window), cx);
+        subscriptions.push(
+            cx.observe_in(&session, window, |this, session, window, cx| {
+                let mode = present::strongest(&session.read(cx).player.controls());
+                if mode != this.mode {
+                    this.mode = mode;
+                    theme::apply(PALETTES[mode], Some(window), cx);
+                }
+                cx.notify();
+            }),
+        );
 
         Self {
             session,
             sliders,
+            drawer: None,
+            mode,
             _subscriptions: subscriptions,
         }
     }
@@ -407,7 +429,7 @@ impl Panel {
         v_flex()
             .w_full()
             .gap_2()
-            .child(h_flex().justify_between().child("Presets").child(
+            .child(h_flex().justify_end().child(
                 Button::new("save-mix").label("Save mix").on_click(
                     cx.listener(|this, _, window, cx| this.preset_dialog(None, window, cx)),
                 ),
@@ -417,38 +439,6 @@ impl Panel {
             } else {
                 h_flex().flex_wrap().gap_2().children(chips)
             })
-    }
-
-    fn channel_strip(&self, channel: usize, cx: &mut Context<Self>) -> impl IntoElement {
-        let name = present::CHANNELS[channel];
-        let controls = self.session.read(cx).player.controls();
-        v_flex()
-            .items_center()
-            .gap_2()
-            .w(px(76.))
-            .child(name)
-            // The slider takes its height from a row: in a column it collapses.
-            .child(
-                h_flex().h(px(170.)).justify_center().child(
-                    Slider::new(&self.sliders[channel])
-                        .vertical()
-                        .accessibility_label(format!("{name} noise level"))
-                        .h_full(),
-                ),
-            )
-            .child(format!(
-                "{}%",
-                present::percent(present::channel(&controls, channel))
-            ))
-            .child(
-                Button::new(("solo", channel))
-                    .label("Solo")
-                    .selected(present::is_solo(&controls, channel))
-                    .when(present::is_solo(&controls, channel), |b| b.primary())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.solo(channel, window, cx);
-                    })),
-            )
     }
 
     fn level_row(&self, label: &'static str, slider: usize, cx: &App) -> impl IntoElement {
@@ -468,6 +458,12 @@ impl Panel {
     }
 
     fn timer_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = PALETTES[self.mode];
+        let chosen = ButtonCustomVariant::new(cx)
+            .color(color(palette.second))
+            .foreground(color(palette.on_second))
+            .hover(color(palette.second))
+            .active(color(palette.second));
         let player = &self.session.read(cx).player;
         let selected = player.timer_length().as_secs() / 60;
         let countdown = present::countdown(player.timer_remaining());
@@ -476,12 +472,8 @@ impl Panel {
         v_flex()
             .w_full()
             .gap_2()
-            .child(
-                h_flex()
-                    .justify_between()
-                    .child("Sleep timer")
-                    .child(countdown),
-            )
+            .items_center()
+            .child(div().text_size(px(48.)).child(countdown))
             .child(
                 ButtonGroup::new("timer")
                     .outline()
@@ -494,7 +486,7 @@ impl Panel {
                         Button::new(("timer", minutes as usize))
                             .label(label)
                             .selected(minutes == selected)
-                            .when(minutes == selected, |b| b.primary())
+                            .when(minutes == selected, |b| b.custom(chosen))
                     }))
                     .on_click(move |clicked, _, cx| {
                         let Some(&minutes) = clicked.first().and_then(|&i| TIMER_MINUTES.get(i))
@@ -508,6 +500,204 @@ impl Panel {
                         });
                     }),
             )
+            .child(
+                div()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("Fades out over the last 30 seconds."),
+            )
+    }
+
+    fn open_drawer(&mut self, drawer: Option<Drawer>, cx: &mut Context<Self>) {
+        self.drawer = drawer;
+        cx.notify();
+    }
+
+    /// The play button in its two rings.
+    fn transport(
+        &self,
+        state: State,
+        palette: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let playing = state == State::Playing;
+        let button = Button::new("power")
+            .primary()
+            .rounded(px(76.))
+            .w(px(152.))
+            .h(px(152.))
+            .tooltip(present::power_label(state))
+            .accessibility_label(present::power_label(state))
+            .child(
+                Icon::new(if playing {
+                    IconName::Square
+                } else {
+                    IconName::Play
+                })
+                .with_size(Size::Size(px(52.))),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.session.update(cx, |session, cx| {
+                    session.power();
+                    cx.notify();
+                });
+            }));
+        let ring = |size: f32| {
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(size))
+                .rounded_full()
+        };
+        ring(280.).bg(color(palette.ring_outer)).child(
+            ring(220.)
+                .bg(color(palette.ring_inner))
+                .border(px(6.))
+                .border_color(color(palette.second))
+                .child(button),
+        )
+    }
+
+    /// One dot per noise colour; choosing one plays that colour alone.
+    fn dots(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let controls = self.session.read(cx).player.controls();
+        let mode = self.mode;
+        let dots: Vec<_> = (0..present::CHANNELS.len())
+            .map(|i| {
+                let ring = if i == mode {
+                    color(PALETTES[i].accent)
+                } else {
+                    color(PALETTES[mode].bg)
+                };
+                let plain = ButtonCustomVariant::new(cx)
+                    .color(color(PALETTES[mode].bg))
+                    .hover(color(PALETTES[mode].surface))
+                    .active(color(PALETTES[mode].surface));
+                Button::new(("colour", i))
+                    .custom(plain)
+                    .rounded(px(22.))
+                    .size(px(44.))
+                    .p_0()
+                    .border_2()
+                    .border_color(ring)
+                    .accessibility_label(format!("{} noise", present::CHANNELS[i]))
+                    .selected(present::is_solo(&controls, i))
+                    .child(
+                        div()
+                            .size(px(24.))
+                            .flex_none()
+                            .rounded_full()
+                            .bg(color(PALETTES[i].accent)),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.solo(i, window, cx);
+                    }))
+            })
+            .collect();
+        h_flex().gap_3().children(dots)
+    }
+
+    /// The three buttons along the bottom, each showing its current setting.
+    fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let session = self.session.read(cx);
+        let warmth = present::percent(session.player.controls().warmth);
+        let minutes = session.player.timer_length().as_secs() / 60;
+        let timer = if minutes == 0 {
+            "Off".to_string()
+        } else {
+            format!("{minutes} min")
+        };
+        let tabs = [
+            (Drawer::Mix, "Mix", format!("Warmth {warmth}%")),
+            (Drawer::Timer, "Timer", timer),
+            (
+                Drawer::Presets,
+                "Presets",
+                format!("{} saved", session.presets.len()),
+            ),
+        ];
+        let muted = cx.theme().muted_foreground;
+        let line = cx.theme().border;
+
+        h_flex()
+            .w_full()
+            .gap_2()
+            .p_4()
+            .border_t_1()
+            .border_color(line)
+            .children(tabs.into_iter().map(|(drawer, name, value)| {
+                Button::new(name)
+                    .rounded(px(14.))
+                    .h(px(56.))
+                    .flex_1()
+                    .accessibility_label(format!("{name}, {value}"))
+                    .child(
+                        v_flex()
+                            .items_center()
+                            .child(name)
+                            .child(div().text_xs().text_color(muted).child(value)),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_drawer(Some(drawer), cx);
+                    }))
+            }))
+    }
+
+    fn drawer_sheet(&self, drawer: Drawer, cx: &mut Context<Self>) -> impl IntoElement {
+        let (title, body) = match drawer {
+            Drawer::Mix => {
+                let names = present::CHANNELS.into_iter().chain(["Warmth", "Volume"]);
+                let slots = (0..present::CHANNELS.len()).chain([WARMTH, VOLUME]);
+                let rows: Vec<_> = names
+                    .zip(slots)
+                    .map(|(name, slot)| self.level_row(name, slot, cx).into_any_element())
+                    .collect();
+                (
+                    "Mix",
+                    v_flex().w_full().gap_4().children(rows).into_any_element(),
+                )
+            }
+            Drawer::Timer => ("Sleep timer", self.timer_row(cx).into_any_element()),
+            Drawer::Presets => ("Presets", self.presets_section(cx).into_any_element()),
+        };
+        let palette = PALETTES[self.mode];
+
+        v_flex()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .child(
+                div()
+                    .id("drawer-backdrop")
+                    .flex_1()
+                    .bg(hsla(0., 0., 0., 0.55))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_drawer(None, cx))),
+            )
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap_4()
+                    .px_6()
+                    .pt_4()
+                    .pb_7()
+                    .rounded_t(px(24.))
+                    .bg(color(palette.surface))
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .child(div().text_xl().child(title))
+                            .child(
+                                Button::new("close-drawer")
+                                    .icon(IconName::Close)
+                                    .ghost()
+                                    .accessibility_label("Close")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_drawer(None, cx);
+                                    })),
+                            ),
+                    )
+                    .child(body),
+            )
     }
 }
 
@@ -516,67 +706,68 @@ impl Render for Panel {
         let session = self.session.read(cx);
         let state = session.player.state();
         let controls = session.player.controls();
-        let status = match &session.error {
-            Some(_) => "AUDIO ERROR · RETRY",
-            None if session.save_failed => "SETTINGS NOT SAVED",
-            None => present::status(state, session.player.timer_remaining(), session.timer_done),
+        let title = present::window_title(&controls, &session.presets);
+        let subtitle = match &session.error {
+            Some(_) => "Audio error · press Play to retry".to_string(),
+            None if session.save_failed => "Settings not saved".to_string(),
+            None if state == State::Playing && present::is_silent_mix(&controls) => {
+                "Raise a noise fader to hear playback".to_string()
+            }
+            None => present::subtitle(
+                state,
+                session.player.timer_remaining(),
+                session.player.timer_length().as_secs() / 60,
+                session.timer_done,
+            ),
         };
-        let hint = state == State::Playing && present::is_silent_mix(&controls);
+        let palette = PALETTES[self.mode];
         let muted = cx.theme().muted_foreground;
 
-        let strips: Vec<_> = (0..present::CHANNELS.len())
-            .map(|channel| self.channel_strip(channel, cx).into_any_element())
-            .collect();
+        let header = h_flex()
+            .w_full()
+            .h(px(56.))
+            .justify_between()
+            .pl_6()
+            .pr_4()
+            .child(div().text_sm().text_color(muted).child("Rainbow Noise"))
+            .child(
+                Button::new("about")
+                    .label("About")
+                    .ghost()
+                    .on_click(|_, window, cx| {
+                        window.open_dialog(cx, |dialog, _, _| {
+                            dialog.title("About Rainbow Noise").child(ABOUT)
+                        });
+                    }),
+            );
 
-        let content = v_flex()
+        let centre = v_flex()
+            .flex_1()
             .w_full()
             .items_center()
-            .gap_4()
-            .p_5()
+            .justify_center()
+            .gap_6()
+            .child(self.transport(state, palette, cx))
             .child(
-                h_flex()
-                    .w_full()
-                    .justify_between()
-                    .child(div().text_xl().child("Rainbow Noise"))
-                    .child(Button::new("about").label("About").ghost().on_click(
-                        |_, window, cx| {
-                            window.open_dialog(cx, |dialog, _, _| {
-                                dialog.title("About Rainbow Noise").child(ABOUT)
-                            });
-                        },
-                    )),
+                v_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(div().text_size(px(30.)).child(title))
+                    .child(div().text_sm().text_color(muted).child(subtitle)),
             )
-            .child(h_flex().w_full().justify_between().children(strips))
-            .child(div().h(px(20.)).text_color(muted).child(if hint {
-                "Raise a noise fader to hear playback"
-            } else {
-                ""
-            }))
-            .child(self.level_row("Volume", VOLUME, cx))
-            .child(self.level_row("Warmth", WARMTH, cx))
-            .child(self.presets_section(cx))
-            .child(self.timer_row(cx))
-            .child(
-                Button::new("power")
-                    .label(present::power_label(state))
-                    .primary()
-                    .w_full()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.session.update(cx, |session, cx| {
-                            session.power();
-                            cx.notify();
-                        });
-                    })),
-            )
-            .child(div().text_color(muted).child(status));
+            .child(self.dots(cx));
 
-        div()
-            .id("panel")
+        v_flex()
+            .relative()
             .size_full()
-            .overflow_y_scroll()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(content)
+            .child(header)
+            .child(centre)
+            .child(self.tabs(cx))
+            .when_some(self.drawer, |root, drawer| {
+                root.child(self.drawer_sheet(drawer, cx))
+            })
     }
 }
 
