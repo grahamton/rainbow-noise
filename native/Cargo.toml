@@ -7,3 +7,7 @@ edition = "2024"
 rust-version = "1.100"
 version = "0.1.0"
 publish = false
+
+# Keep audio work fast in debug builds and tests.
+[profile.dev.package.noise-dsp]
+opt-level = 3
