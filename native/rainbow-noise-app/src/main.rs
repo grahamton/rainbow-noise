@@ -13,6 +13,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use media::Media;
 use noise_dsp::Controls;
+use rainbow_noise_app::eventlog;
 use rainbow_noise_app::instance;
 use rainbow_noise_app::player::{Player, State};
 use rainbow_noise_app::present;
@@ -38,6 +39,13 @@ const WARMTH: usize = 5;
 /// How long a control must rest before it is written, so a drag saves once.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
+/// While playing, the log notes the stream's health this often, and once soon
+/// after starting.
+const BEAT: Duration = Duration::from_secs(600);
+const FIRST_BEAT: Duration = Duration::from_secs(60);
+/// A gap this long between ticks means the whole app was not running.
+const HELD_UP: Duration = Duration::from_secs(30);
+
 struct Session {
     player: Player,
     timer_done: bool,
@@ -48,6 +56,8 @@ struct Session {
     /// When the controls last changed, if not yet saved.
     changed: Option<Instant>,
     save_failed: bool,
+    next_beat: Instant,
+    last_tick: Instant,
 }
 
 impl Session {
@@ -67,6 +77,8 @@ impl Session {
             path: path.filter(|_| writable),
             changed: None,
             save_failed: !writable,
+            next_beat: Instant::now(),
+            last_tick: Instant::now(),
         }
     }
 
@@ -86,7 +98,7 @@ impl Session {
         };
         let result = settings::save(path, &settings);
         if let Err(error) = &result {
-            eprintln!("could not save settings: {error}");
+            eventlog::write(&format!("could not save settings: {error}"));
         }
         self.save_failed = result.is_err();
     }
@@ -112,34 +124,60 @@ impl Session {
 
     fn power(&mut self) {
         if self.player.state() == State::Playing {
-            self.player.stop();
+            self.stop("Stop button");
             return;
         }
         self.error = None;
         self.timer_done = false;
-        if let Err(error) = self.player.start() {
-            eprintln!("could not start audio: {error}");
-            self.error = Some(error.to_string());
+        let resuming = self.player.state() == State::Paused;
+        match self.player.start() {
+            Ok(()) if self.player.state() == State::Playing => {
+                self.next_beat = Instant::now() + FIRST_BEAT;
+                let what = if resuming { "resumed" } else { "started" };
+                let volume = present::percent(self.player.controls().volume);
+                let timer = self.player.timer_length().as_secs() / 60;
+                eventlog::write(&format!(
+                    "{what} playing, volume {volume}%, sleep timer {timer} min"
+                ));
+            }
+            Ok(()) => eventlog::write("the sleep timer ran out while paused"),
+            Err(error) => {
+                eventlog::write(&format!("could not start audio: {error}"));
+                self.error = Some(error.to_string());
+            }
         }
+    }
+
+    /// The stream's health, to go at the end of a log line.
+    fn report(&self) -> String {
+        self.player
+            .report()
+            .map_or(String::new(), |report| format!("; {report}"))
     }
 
     /// The tray menu's item. It does nothing when stopped.
     fn pause_or_resume(&mut self) {
         match self.player.state() {
-            State::Playing => self.player.pause(),
+            State::Playing => self.pause("tray menu"),
             State::Paused => self.power(),
             State::Stopped => {}
         }
     }
 
     /// Releases the device until the user resumes.
-    fn pause(&mut self) {
-        self.player.pause();
+    fn pause(&mut self, reason: &str) {
+        if self.player.state() == State::Playing {
+            let report = self.report();
+            self.player.pause();
+            eventlog::write(&format!("paused: {reason}{report}"));
+        }
     }
 
-    fn stop(&mut self) {
+    fn stop(&mut self, reason: &str) {
         if self.player.state() != State::Stopped {
+            let report = self.report();
             self.player.stop();
+            eventlog::write(&format!("stopped: {reason}{report}"));
         }
     }
 
@@ -149,12 +187,28 @@ impl Session {
         if due {
             self.save();
         }
-        if self.player.failed() || self.player.default_changed() {
-            // Never carry on to another device by itself.
-            self.pause();
+        let held = self.last_tick.elapsed();
+        self.last_tick = Instant::now();
+        if held >= HELD_UP {
+            eventlog::write(&format!("the app was held up for {} s", held.as_secs()));
+        }
+        // Never carry on to another device by itself.
+        if self.player.failed() {
+            let failure = self.player.failure().unwrap_or_default();
+            self.pause(&format!("the audio device failed: {failure}"));
             return true;
         }
+        if self.player.default_changed() {
+            self.pause("the default output changed");
+            return true;
+        }
+        if self.player.state() == State::Playing && Instant::now() >= self.next_beat {
+            self.next_beat = Instant::now() + BEAT;
+            let (report, usage) = (self.report(), eventlog::usage());
+            eventlog::write(&format!("playing{report}; {usage}"));
+        }
         if self.player.poll() {
+            eventlog::write("sleep timer finished, audio released");
             self.timer_done = true;
             return true;
         }
@@ -582,8 +636,9 @@ fn show_window(session: Entity<Session>, cx: &mut App) {
 fn quit(session: &Entity<Session>, cx: &mut App) {
     session.update(cx, |session, _| {
         session.save();
-        session.player.stop();
+        session.stop("quit");
     });
+    eventlog::write(&format!("quit; {}", eventlog::usage()));
     cx.quit();
 }
 
@@ -597,6 +652,20 @@ fn main() {
             None
         }
     };
+
+    if let Some(path) = eventlog::default_path() {
+        eventlog::open(path);
+    }
+    eventlog::write(concat!(
+        "Rainbow Noise ",
+        env!("CARGO_PKG_VERSION"),
+        " opened"
+    ));
+    let report_panic = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        eventlog::write(&format!("crashed: {panic}"));
+        report_panic(panic);
+    }));
 
     let (commands, received) = async_channel::unbounded();
     if let Some(instance) = instance {
@@ -631,13 +700,14 @@ fn main() {
             let sleeping = session.clone();
             cx.on_system_sleep(move |cx| {
                 sleeping.update(cx, |session, cx| {
-                    session.pause();
+                    session.pause("the PC is going to sleep");
                     cx.notify();
                 });
             })
             .detach();
             // Listening for wake is what registers with Windows for both.
-            cx.on_system_wake(|_| {}).detach();
+            cx.on_system_wake(|_| eventlog::write("the PC woke"))
+                .detach();
 
             let tray = Tray::new(commands)
                 .inspect_err(|error| eprintln!("could not create the tray icon: {error}"))
@@ -670,11 +740,11 @@ fn main() {
                             cx.notify();
                         }),
                         Command::Pause => commanded.update(cx, |session, cx| {
-                            session.pause();
+                            session.pause("media key");
                             cx.notify();
                         }),
                         Command::Stop => commanded.update(cx, |session, cx| {
-                            session.stop();
+                            session.stop("media key");
                             cx.notify();
                         }),
                         Command::Quit => quit(&commanded, cx),

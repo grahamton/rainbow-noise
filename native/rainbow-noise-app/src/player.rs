@@ -1,6 +1,7 @@
 //! Transport over the default output device. The device is held only while
 //! playing, so a paused or stopped app lets the PC sleep.
 
+use crate::health::{Health, Report};
 use crate::render::{Renderer, Shared};
 use crate::timer::SleepTimer;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -9,8 +10,8 @@ use cpal::{
 };
 use noise_dsp::Controls;
 use std::hash::{BuildHasher, RandomState};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Longest wait for a fade-out before giving up on a stalled device.
@@ -33,6 +34,11 @@ struct Output {
     shared: Arc<Shared>,
     failed: Arc<AtomicBool>,
     device: DeviceId,
+    health: Arc<Health>,
+    rate: u32,
+    started: Instant,
+    /// What the device said when it failed.
+    failure: Arc<Mutex<Option<String>>>,
 }
 
 #[derive(Default)]
@@ -88,6 +94,18 @@ impl Player {
     /// True if the device stopped working. Call `pause` and let the user resume.
     pub fn failed(&self) -> bool {
         self.output.as_ref().is_some_and(|o| o.failed.load(Relaxed))
+    }
+
+    /// How the current stream has been doing, or `None` when there is none.
+    pub fn report(&self) -> Option<Report> {
+        self.output
+            .as_ref()
+            .map(|o| o.health.report(o.rate, o.started.elapsed()))
+    }
+
+    /// The device's own account of why it failed.
+    pub fn failure(&self) -> Option<String> {
+        self.output.as_ref()?.failure.lock().ok()?.clone()
     }
 
     /// True if the default output is no longer the one being played to. Call
@@ -214,7 +232,16 @@ fn open(shared: Arc<Shared>) -> Result<Output, cpal::Error> {
     let format = supported.sample_format();
     let config: StreamConfig = supported.into();
     let failed = Arc::new(AtomicBool::new(false));
-    let renderer = Renderer::new(config.sample_rate, random_seed(), shared.clone());
+    let rate = config.sample_rate;
+    let renderer = Renderer::new(rate, random_seed(), shared.clone());
+    let health = Arc::new(Health::default());
+    let failure = Arc::new(Mutex::new(None));
+    let monitor = Monitor {
+        health: health.clone(),
+        rate,
+        failed: failed.clone(),
+        failure: failure.clone(),
+    };
 
     let build = match format {
         SampleFormat::F32 => build::<f32>,
@@ -226,7 +253,7 @@ fn open(shared: Arc<Shared>) -> Result<Output, cpal::Error> {
         SampleFormat::U16 => build::<u16>,
         _ => return Err(cpal::Error::new(ErrorKind::UnsupportedConfig)),
     };
-    let stream = build(&device, config, renderer, failed.clone())?;
+    let stream = build(&device, config, renderer, monitor)?;
     stream.play()?;
 
     Ok(Output {
@@ -234,27 +261,56 @@ fn open(shared: Arc<Shared>) -> Result<Output, cpal::Error> {
         shared,
         failed,
         device: id,
+        health,
+        rate,
+        started: Instant::now(),
+        failure,
     })
+}
+
+/// What the stream's callbacks report back.
+struct Monitor {
+    health: Arc<Health>,
+    rate: u32,
+    failed: Arc<AtomicBool>,
+    failure: Arc<Mutex<Option<String>>>,
 }
 
 fn build<T>(
     device: &Device,
     config: StreamConfig,
     mut renderer: Renderer,
-    failed: Arc<AtomicBool>,
+    monitor: Monitor,
 ) -> Result<Stream, cpal::Error>
 where
     T: SizedSample + FromSample<f32>,
 {
     let channels = usize::from(config.channels);
+    let Monitor {
+        health,
+        rate,
+        failed,
+        failure,
+    } = monitor;
+    let glitches = health.clone();
+    let mut last = None;
     device.build_output_stream(
         config,
-        move |data: &mut [T], _| renderer.fill(data, channels),
+        move |data: &mut [T], _| {
+            let now = Instant::now();
+            let gap = last.replace(now).map(|then| now - then);
+            renderer.fill(data, channels);
+            health.buffer((data.len() / channels) as u64, gap, rate);
+        },
         move |error| match error.kind() {
             // Glitches and scheduling notices leave the stream running.
-            ErrorKind::Xrun | ErrorKind::RealtimeDenied => eprintln!("audio: {error}"),
+            ErrorKind::Xrun => glitches.glitch(),
+            ErrorKind::RealtimeDenied => eprintln!("audio: {error}"),
             _ => {
                 eprintln!("audio stream failed: {error}");
+                if let Ok(mut failure) = failure.lock() {
+                    *failure = Some(error.to_string());
+                }
                 failed.store(true, Relaxed);
             }
         },
