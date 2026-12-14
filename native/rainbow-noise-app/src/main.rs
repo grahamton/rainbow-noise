@@ -40,6 +40,10 @@ For now, I use it to focus or sleep. Hope you enjoy it too.";
 const VOLUME: usize = 4;
 const WARMTH: usize = 5;
 
+/// The window's two sizes: the bedside view and the full mode.
+const BEDSIDE: (f32, f32) = (420., 760.);
+const FULL: (f32, f32) = (1000., 680.);
+
 /// How long a control must rest before it is written, so a drag saves once.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
@@ -52,6 +56,8 @@ const HELD_UP: Duration = Duration::from_secs(30);
 
 struct Session {
     player: Player,
+    /// Which view to open the window in. Not saved.
+    full: bool,
     timer_done: bool,
     error: Option<String>,
     presets: Vec<Preset>,
@@ -75,6 +81,7 @@ impl Session {
         player.set_meter_enabled(false);
         Self {
             player,
+            full: false,
             timer_done: false,
             error: None,
             presets: saved.presets,
@@ -457,7 +464,9 @@ impl Panel {
             .child(div().w(px(40.)).text_right().child(format!("{value}%")))
     }
 
-    fn timer_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The timer's lengths. Unless `compact`, with a large countdown above and
+    /// a note below.
+    fn timer_row(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = PALETTES[self.mode];
         let chosen = ButtonCustomVariant::new(cx)
             .color(color(palette.second))
@@ -472,8 +481,10 @@ impl Panel {
         v_flex()
             .w_full()
             .gap_2()
-            .items_center()
-            .child(div().text_size(px(48.)).child(countdown))
+            .when(!compact, |row| {
+                row.items_center()
+                    .child(div().text_size(px(48.)).child(countdown))
+            })
             .child(
                 ButtonGroup::new("timer")
                     .outline()
@@ -500,11 +511,13 @@ impl Panel {
                         });
                     }),
             )
-            .child(
-                div()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Fades out over the last 30 seconds."),
-            )
+            .when(!compact, |row| {
+                row.child(
+                    div()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("Fades out over the last 30 seconds."),
+                )
+            })
     }
 
     fn open_drawer(&mut self, drawer: Option<Drawer>, cx: &mut Context<Self>) {
@@ -643,21 +656,161 @@ impl Panel {
             }))
     }
 
+    /// The four colours, then warmth and volume.
+    fn mix_rows(&self, cx: &App) -> impl IntoElement {
+        let names = present::CHANNELS.into_iter().chain(["Warmth", "Volume"]);
+        let slots = (0..present::CHANNELS.len()).chain([WARMTH, VOLUME]);
+        let rows: Vec<_> = names
+            .zip(slots)
+            .map(|(name, slot)| self.level_row(name, slot, cx).into_any_element())
+            .collect();
+        v_flex().w_full().gap_3().children(rows)
+    }
+
+    fn set_full(&mut self, full: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let (width, height) = if full { FULL } else { BEDSIDE };
+        window.resize(size(px(width), px(height)));
+        self.drawer = None;
+        self.session.update(cx, |session, _| session.full = full);
+        cx.notify();
+    }
+
+    fn about_button() -> Button {
+        Button::new("about")
+            .label("About")
+            .ghost()
+            .on_click(|_, window, cx| {
+                window.open_dialog(cx, |dialog, _, _| {
+                    dialog.title("About Rainbow Noise").child(ABOUT)
+                });
+            })
+    }
+
+    /// The full mode's named colour buttons.
+    fn colour_pills(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let controls = self.session.read(cx).player.controls();
+        let palette = PALETTES[self.mode];
+        let mode = self.mode;
+        let pills: Vec<_> = (0..present::CHANNELS.len())
+            .map(|i| {
+                let plain = ButtonCustomVariant::new(cx)
+                    .color(color(palette.bg))
+                    .foreground(color(palette.text))
+                    .hover(color(palette.surface))
+                    .active(color(palette.surface));
+                Button::new(("pill", i))
+                    .custom(plain)
+                    .rounded(px(22.))
+                    .h(px(44.))
+                    .border_1()
+                    .border_color(if i == mode {
+                        color(PALETTES[i].accent)
+                    } else {
+                        color(palette.line)
+                    })
+                    .accessibility_label(format!("{} noise", present::CHANNELS[i]))
+                    .selected(present::is_solo(&controls, i))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .size(px(12.))
+                                    .flex_none()
+                                    .rounded_full()
+                                    .bg(color(PALETTES[i].accent)),
+                            )
+                            .child(present::CHANNELS[i]),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.solo(i, window, cx);
+                    }))
+            })
+            .collect();
+        h_flex().gap_2().children(pills)
+    }
+
+    /// The player on the left, with every tool open on the right.
+    fn full_view(
+        &self,
+        title: String,
+        subtitle: String,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let palette = PALETTES[self.mode];
+        let state = self.session.read(cx).player.state();
+        let muted = cx.theme().muted_foreground;
+        let countdown = present::countdown(self.session.read(cx).player.timer_remaining());
+        let heading = |text: &'static str| div().text_base().child(text);
+
+        let header = h_flex()
+            .w_full()
+            .h(px(64.))
+            .flex_none()
+            .justify_between()
+            .px_6()
+            .border_b_1()
+            .border_color(color(palette.line))
+            .child(div().text_sm().text_color(muted).child("Rainbow Noise"))
+            .child(self.colour_pills(cx))
+            .child(
+                h_flex().gap_2().child(Self::about_button()).child(
+                    Button::new("bedside")
+                        .label("Bedside view")
+                        .ghost()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.set_full(false, window, cx);
+                        })),
+                ),
+            );
+
+        let player = v_flex()
+            .w(px(420.))
+            .h_full()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .gap_6()
+            .child(self.transport(state, palette, cx))
+            .child(
+                v_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(div().text_size(px(30.)).child(title))
+                    .child(div().text_sm().text_color(muted).child(subtitle)),
+            );
+
+        let tools = v_flex()
+            .id("tools")
+            .flex_1()
+            .h_full()
+            .overflow_y_scroll()
+            .px_8()
+            .py_6()
+            .gap_3()
+            .bg(color(palette.surface))
+            .child(heading("Mix"))
+            .child(self.mix_rows(cx))
+            .child(
+                h_flex()
+                    .justify_between()
+                    .child(heading("Sleep timer"))
+                    .child(div().text_color(muted).child(countdown)),
+            )
+            .child(self.timer_row(true, cx))
+            .child(heading("Presets"))
+            .child(self.presets_section(cx));
+
+        v_flex()
+            .size_full()
+            .child(header)
+            .child(h_flex().flex_1().min_h_0().child(player).child(tools))
+    }
+
     fn drawer_sheet(&self, drawer: Drawer, cx: &mut Context<Self>) -> impl IntoElement {
         let (title, body) = match drawer {
-            Drawer::Mix => {
-                let names = present::CHANNELS.into_iter().chain(["Warmth", "Volume"]);
-                let slots = (0..present::CHANNELS.len()).chain([WARMTH, VOLUME]);
-                let rows: Vec<_> = names
-                    .zip(slots)
-                    .map(|(name, slot)| self.level_row(name, slot, cx).into_any_element())
-                    .collect();
-                (
-                    "Mix",
-                    v_flex().w_full().gap_4().children(rows).into_any_element(),
-                )
-            }
-            Drawer::Timer => ("Sleep timer", self.timer_row(cx).into_any_element()),
+            Drawer::Mix => ("Mix", self.mix_rows(cx).into_any_element()),
+            Drawer::Timer => ("Sleep timer", self.timer_row(false, cx).into_any_element()),
             Drawer::Presets => ("Presets", self.presets_section(cx).into_any_element()),
         };
         let palette = PALETTES[self.mode];
@@ -704,6 +857,7 @@ impl Panel {
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let session = self.session.read(cx);
+        let full = session.full;
         let state = session.player.state();
         let controls = session.player.controls();
         let title = present::window_title(&controls, &session.presets);
@@ -720,9 +874,17 @@ impl Render for Panel {
                 session.timer_done,
             ),
         };
+        let root = v_flex()
+            .relative()
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground);
+        if full {
+            return root.child(self.full_view(title, subtitle, cx));
+        }
+
         let palette = PALETTES[self.mode];
         let muted = cx.theme().muted_foreground;
-
         let header = h_flex()
             .w_full()
             .h(px(56.))
@@ -731,14 +893,14 @@ impl Render for Panel {
             .pr_4()
             .child(div().text_sm().text_color(muted).child("Rainbow Noise"))
             .child(
-                Button::new("about")
-                    .label("About")
-                    .ghost()
-                    .on_click(|_, window, cx| {
-                        window.open_dialog(cx, |dialog, _, _| {
-                            dialog.title("About Rainbow Noise").child(ABOUT)
-                        });
-                    }),
+                h_flex().gap_2().child(Self::about_button()).child(
+                    Button::new("full")
+                        .label("Full mode")
+                        .ghost()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.set_full(true, window, cx);
+                        })),
+                ),
             );
 
         let centre = v_flex()
@@ -757,12 +919,7 @@ impl Render for Panel {
             )
             .child(self.dots(cx));
 
-        v_flex()
-            .relative()
-            .size_full()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
-            .child(header)
+        root.child(header)
             .child(centre)
             .child(self.tabs(cx))
             .when_some(self.drawer, |root, drawer| {
@@ -793,8 +950,13 @@ fn show_window(session: Entity<Session>, cx: &mut App) {
         return;
     }
 
+    let (width, height) = if session.read(cx).full { FULL } else { BEDSIDE };
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::centered(None, size(px(420.), px(760.)), cx)),
+        window_bounds: Some(WindowBounds::centered(
+            None,
+            size(px(width), px(height)),
+            cx,
+        )),
         titlebar: Some(TitlebarOptions {
             title: Some("Rainbow Noise".into()),
             ..Default::default()
