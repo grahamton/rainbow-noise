@@ -11,6 +11,9 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, 
 pub enum Command {
     Show,
     PauseOrResume,
+    /// From the media keys, which never start or resume.
+    Pause,
+    Stop,
     Quit,
 }
 

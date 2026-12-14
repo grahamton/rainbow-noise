@@ -13,6 +13,12 @@ noise-dsp = { version = "0.1.0", path = "../noise-dsp" }
 async-channel = "2.5.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 tray-icon = "0.28.0"
+windows = { version = "0.62", features = [
+  "Foundation",
+  "Media",
+  "Win32_Foundation",
+  "Win32_System_WinRT",
+] }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Security",

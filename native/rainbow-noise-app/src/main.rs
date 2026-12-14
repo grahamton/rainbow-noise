@@ -11,6 +11,7 @@ use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{ActiveTheme, Selectable, Theme, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use media::Media;
 use noise_dsp::Controls;
 use rainbow_noise_app::instance;
 use rainbow_noise_app::player::{Player, State};
@@ -22,6 +23,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use tray::{Command, Tray};
 
+mod media;
 mod tray;
 
 const ABOUT: &str = "I got tired of hearing the same loop while trying to fall asleep. \
@@ -130,15 +132,26 @@ impl Session {
         }
     }
 
+    /// Releases the device until the user resumes.
+    fn pause(&mut self) {
+        self.player.pause();
+    }
+
+    fn stop(&mut self) {
+        if self.player.state() != State::Stopped {
+            self.player.stop();
+        }
+    }
+
     /// Returns true if something the window shows may have changed.
     fn tick(&mut self) -> bool {
         let due = self.changed.is_some_and(|at| at.elapsed() >= SAVE_DELAY);
         if due {
             self.save();
         }
-        if self.player.failed() {
+        if self.player.failed() || self.player.default_changed() {
             // Never carry on to another device by itself.
-            self.player.pause();
+            self.pause();
             return true;
         }
         if self.player.poll() {
@@ -603,6 +616,29 @@ fn main() {
             cx.set_global(MainWindow::default());
             let session = cx.new(|_| Session::new());
 
+            match Media::new(commands.clone()) {
+                Ok(mut media) => cx
+                    .observe(&session, move |session, cx| {
+                        let session = session.read(cx);
+                        let controls = session.player.controls();
+                        let title = present::media_title(&controls, &session.presets);
+                        media.show(session.player.state(), title);
+                    })
+                    .detach(),
+                Err(error) => eprintln!("could not set up the media keys: {error}"),
+            }
+
+            let sleeping = session.clone();
+            cx.on_system_sleep(move |cx| {
+                sleeping.update(cx, |session, cx| {
+                    session.pause();
+                    cx.notify();
+                });
+            })
+            .detach();
+            // Listening for wake is what registers with Windows for both.
+            cx.on_system_wake(|_| {}).detach();
+
             let tray = Tray::new(commands)
                 .inspect_err(|error| eprintln!("could not create the tray icon: {error}"))
                 .ok();
@@ -631,6 +667,14 @@ fn main() {
                         Command::Show => show_window(commanded.clone(), cx),
                         Command::PauseOrResume => commanded.update(cx, |session, cx| {
                             session.pause_or_resume();
+                            cx.notify();
+                        }),
+                        Command::Pause => commanded.update(cx, |session, cx| {
+                            session.pause();
+                            cx.notify();
+                        }),
+                        Command::Stop => commanded.update(cx, |session, cx| {
+                            session.stop();
                             cx.notify();
                         }),
                         Command::Quit => quit(&commanded, cx),

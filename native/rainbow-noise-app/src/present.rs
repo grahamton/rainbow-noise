@@ -3,6 +3,7 @@
 
 use crate::player::State;
 use crate::render::TIMER_FADE_SECONDS;
+use crate::settings::Preset;
 use noise_dsp::Controls;
 use std::time::Duration;
 
@@ -80,6 +81,27 @@ pub fn keeps_running_when_closed(state: State) -> bool {
     state != State::Stopped
 }
 
+/// The name shown in the Windows media controls: the matching preset, else the
+/// strongest colour.
+pub fn media_title(controls: &Controls, presets: &[Preset]) -> String {
+    if let Some(preset) = presets.iter().find(|p| p.matches(controls)) {
+        return preset.name.clone();
+    }
+    // Ties go to the first colour, as on the web.
+    let strongest = (1..CHANNELS.len()).fold(0, |best, i| {
+        if channel(controls, i) > channel(controls, best) {
+            i
+        } else {
+            best
+        }
+    });
+    if channel(controls, strongest) > 0.0 {
+        format!("{} Blend", CHANNELS[strongest])
+    } else {
+        "Silence".into()
+    }
+}
+
 /// `MM:SS`, rounded up so a full countdown reads its whole length.
 pub fn countdown(remaining: Option<Duration>) -> String {
     let Some(remaining) = remaining else {
@@ -133,6 +155,23 @@ mod tests {
         assert_eq!(status(State::Stopped, None, true), "TIMER DONE");
         assert_eq!(status(State::Stopped, None, false), "STANDBY");
         assert_eq!(power_label(State::Paused), "Resume");
+    }
+
+    #[test]
+    fn the_media_title_names_the_preset_or_the_strongest_colour() {
+        let mut controls = Controls::default();
+        let presets = [Preset {
+            name: "Office".into(),
+            mix: [1.0, 0.0, 0.0, 0.0, 0.0],
+        }];
+        assert_eq!(media_title(&controls, &presets), "Office");
+        set_channel(&mut controls, 2, 1.0);
+        assert_eq!(media_title(&controls, &presets), "White Blend", "a tie");
+        set_channel(&mut controls, 0, 0.3);
+        assert_eq!(media_title(&controls, &presets), "Brown Blend");
+        set_channel(&mut controls, 0, 0.0);
+        set_channel(&mut controls, 2, 0.0);
+        assert_eq!(media_title(&controls, &[]), "Silence");
     }
 
     #[test]

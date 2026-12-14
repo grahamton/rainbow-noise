@@ -81,6 +81,9 @@ fn main() {
             .timer_remaining()
             .map(|d| format!(", {:.0} s left", d.as_secs_f64()))
             .unwrap_or_default();
+        if player.default_changed() {
+            println!("the default output device is not the one playing");
+        }
         let failed = if player.failed() {
             ", DEVICE FAILED"
         } else {

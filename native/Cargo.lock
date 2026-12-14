@@ -5850,6 +5850,7 @@ dependencies = [
  "noise-dsp",
  "serde_json",
  "tray-icon",
+ "windows 0.62.2",
  "windows-sys 0.61.2",
 ]
 

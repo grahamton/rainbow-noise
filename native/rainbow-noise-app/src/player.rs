@@ -4,7 +4,9 @@
 use crate::render::{Renderer, Shared};
 use crate::timer::SleepTimer;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
+use cpal::{
+    Device, DeviceId, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
+};
 use noise_dsp::Controls;
 use std::hash::{BuildHasher, RandomState};
 use std::sync::Arc;
@@ -30,6 +32,7 @@ struct Output {
     _stream: Stream,
     shared: Arc<Shared>,
     failed: Arc<AtomicBool>,
+    device: DeviceId,
 }
 
 #[derive(Default)]
@@ -85,6 +88,14 @@ impl Player {
     /// True if the device stopped working. Call `pause` and let the user resume.
     pub fn failed(&self) -> bool {
         self.output.as_ref().is_some_and(|o| o.failed.load(Relaxed))
+    }
+
+    /// True if the default output is no longer the one being played to. Call
+    /// `pause`, so that the noise never moves to other speakers by itself.
+    pub fn default_changed(&self) -> bool {
+        self.output
+            .as_ref()
+            .is_some_and(|o| default_output_id().as_ref() != Some(&o.device))
     }
 
     /// The selected sleep timer length, zero when off.
@@ -185,6 +196,10 @@ impl Drop for Player {
 /// The current default device, addressed by its id. cpal's "default device"
 /// handle would follow a change of default on its own, which could move
 /// playback from headphones to loud speakers.
+fn default_output_id() -> Option<DeviceId> {
+    cpal::default_host().default_output_device()?.id().ok()
+}
+
 fn current_output_device() -> Result<Device, cpal::Error> {
     let host = cpal::default_host();
     let missing = || cpal::Error::new(ErrorKind::DeviceNotAvailable);
@@ -194,6 +209,7 @@ fn current_output_device() -> Result<Device, cpal::Error> {
 
 fn open(shared: Arc<Shared>) -> Result<Output, cpal::Error> {
     let device = current_output_device()?;
+    let id = device.id()?;
     let supported = device.default_output_config()?;
     let format = supported.sample_format();
     let config: StreamConfig = supported.into();
@@ -217,6 +233,7 @@ fn open(shared: Arc<Shared>) -> Result<Output, cpal::Error> {
         _stream: stream,
         shared,
         failed,
+        device: id,
     })
 }
 
