@@ -9,3 +9,5 @@ wrangler.jsonc
 .wrangler
 
 native
+
+docs

@@ -1,92 +1,110 @@
+<div align="center">
+
+<img src="icon-192.png" width="96" alt="">
+
 # Rainbow Noise
 
-Rainbow Noise is an offline-first Web Audio sound machine for sleep and focus, styled as a vintage enamel instrument panel ([rainbowfetch.com](https://rainbowfetch.com)). The web app is live at [noise.rainbowfetch.com](https://noise.rainbowfetch.com), and there is also a [Windows app](#windows-app).
+**A sound machine for the (un)sleepy and (un)focused.**<br>
+It makes its own sound as it plays, so there is no loop to notice.
 
-## Local Run
+[**▶ Play it in your browser**](https://noise.rainbowfetch.com) &nbsp;·&nbsp; [Windows app](#windows-app) &nbsp;·&nbsp; [How it sounds](#how-it-sounds)
 
-- Windows — `py -3 -m http.server 8000 --bind 127.0.0.1`
-- macOS and Linux — `python3 -m http.server 8000 --bind 127.0.0.1`
+![Web: installable PWA](https://img.shields.io/badge/web-installable_PWA-d9903a)
+![Windows: native Rust](https://img.shields.io/badge/windows-native_Rust-b7410e)
+![Audio: generated live](https://img.shields.io/badge/audio-generated_live-4f7a5b)
 
-Open `http://localhost:8000` in a browser with AudioWorklet support. Press **POWER** to start, mix **White**, **Pink**, **Brown**, and **Green** via the channel faders (or press **SOLO** to isolate one color), shape low-end body with **WARMTH**, and dial **VOLUME** (default `35%`, perceptual square taper ≈ `12.25%` linear gain). Setting all four noise faders to `0%` outputs exact silence.
+</div>
 
-- **Night Dimmer (`NIGHT`)**: Shifts the enamel faceplate into a low-glare warm tungsten dark panel and persists your choice in `localStorage`.
-- **Manual playback**: Press **START** or **RESUME** on the panel to fade in from silence over five seconds.
-- **Sleep Timer**: Stepped rotary selector (`OFF`, `15m`, `30m`, `60m`, `90m`) with an audio-thread countdown and a 30-second linear fade-out before stopping cleanly.
-- **Preset Memory**: Saves custom spectrum + warmth blends in `localStorage` without overwriting your current Volume or Sleep Timer.
-- **Installable PWA**: Pre-caches all local assets via `sw.js` for offline / Airplane Mode playback.
+> I got tired of hearing the same loop while trying to fall asleep. The eight-hour tracks I found often sounded thin on my phone, too. So I built Rainbow Noise to make its own sound as it plays. I’d love to turn it into a box you can plug in someday. For now, I use it to focus or sleep. Hope you enjoy it too.
 
-## Sound Engine & Rust Reference
+## Four colours, one mix
 
-`dsp.mjs` owns the persistent mono generator state with zero browser API dependencies. Its only inputs are sample rate, a 32-bit seed, normalized `0..1` controls, and an output span:
+| | Colour | Sounds like |
+|---|---|---|
+| ⚪ | **White** | Bright, even hiss |
+| 🩷 | **Pink** | Softer and balanced, like steady rain |
+| 🟤 | **Brown** | Deep, low rumble |
+| 🟢 | **Green** | A gentle band around the middle |
 
-- **PRNG**: Deterministic Mulberry32 using unsigned 32-bit wraparound arithmetic.
-- **White**: Flat power density.
-- **Pink**: 5-stage geometric one-pole filter bank (`24, 96, 384, 1536, 6144 Hz`) plus white feedthrough and an `18 Hz` DC blocker, normalized by its closed-form analytical RMS variance.
-- **Brown**: `32 Hz` leaky integrator with an `18 Hz` DC blocker.
-- **Green**: `500 Hz` constant-skirt biquad band-pass (`Q = 0.72`).
-- **Warmth**: `130 Hz` biquad band-pass (`Q = 1.15`) blended into the output proportional to active noise mix.
-- **Control Smoothing & Headroom**: `5 Hz` parameter smoothing (snapped cleanly to initial controls on construction), perceptual `volume * volume` curve, soft `tanh` saturation, and transport gain ramps.
+Blend them, add **Warmth** for low-end body, set a **sleep timer** (15 to 90 minutes, with a 30-second fade-out) and save the mixes you like.
 
-For a future **Rust** implementation, preserve unsigned `u32` Mulberry32 wraparound, `f64` filter delay states and closed-form pink scaling, and cross-check against `dsp.mjs` and `test.mjs` within `~1e-5` floating-point tolerance (plus bit-level spectral parity across 44.1, 48, and 96 kHz).
+## Web app
 
-## Cloudflare Deployment
+![The web app: a vintage instrument panel with a VU meter, rotary knobs and four faders](docs/images/web.png)
 
-Deploy directly as Cloudflare Workers Static Assets (zero build step, relative `./` paths):
+A vintage enamel instrument panel with a day and a night face. Install it from the browser and it works offline, including in Airplane Mode.
+
+## Windows app
+
+<p align="center">
+  <img src="docs/images/windows-brown.png" width="260" alt="Windows app tinted brown, showing a large Play button">
+  <img src="docs/images/windows-green.png" width="260" alt="Windows app tinted green">
+  <img src="docs/images/windows-pink.png" width="260" alt="Windows app tinted pink">
+</p>
+
+A quiet bedside window that takes the colour of whatever is loudest. **Full mode** opens everything at once:
+
+![Windows full mode: the player on the left, mix sliders, sleep timer and presets on the right](docs/images/windows-full.png)
+
+It keeps playing from the tray, answers media keys, pauses if your output device changes, and keeps a playback log so you can check how a night went.
+
+## Run it yourself
+
+### Web
+
+No build step and no dependencies.
 
 ```sh
-npx wrangler deploy
+python3 -m http.server 8000 --bind 127.0.0.1   # Windows: py -3 -m http.server ...
 ```
 
-`.assetsignore` excludes development, test, and documentation files (`test.mjs`, `README.md`, `AGENTS.md`, `wrangler.jsonc`) from published assets, and `_headers` configures `no-cache` for `sw.js` alongside security headers.
+Open <http://localhost:8000> in a browser with AudioWorklet support and press **POWER**.
 
-## Windows App
+### Windows
 
-A native Rust version lives in `native/`, with its own dark design. `noise-dsp` is a port of `dsp.mjs`, and `rainbow-noise-app` is the app: it keeps playing from the tray, answers media keys, and saves settings and a playback log in `%APPDATA%\Rainbow Noise`.
-
-It needs Rust 1.100 or later (MSVC) and the Windows SDK. From `native/`:
+You need Rust 1.100 or later (MSVC) and the Windows SDK. From `native/`:
 
 ```powershell
-cargo run -p rainbow-noise-app   # run it
-cargo test                       # test it
-.\verify.ps1                     # long-run audio checks; quit the app first
+cargo run -p rainbow-noise-app
 ```
 
-To build the installer, install [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) once, then run the script. It writes a per-user setup to `native/target/installer/`. The installer is unsigned, so Windows will warn before running it.
+To build an installer, install [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) once, then run the script. The setup file lands in `native/target/installer/`. It is unsigned, so Windows will warn before running it.
 
 ```powershell
 cargo install cargo-packager --locked
 .\package.ps1
 ```
 
-## Verification
+## How it sounds
 
-Run the DSP regression suite:
+Every sample is generated on the spot from a seeded random number generator. `dsp.mjs` is the reference engine, with no browser dependencies, and `native/noise-dsp` is its Rust port, checked against it.
+
+<details>
+<summary><b>Engine details</b></summary>
+
+- **Random source:** Mulberry32 with unsigned 32-bit wraparound.
+- **White:** flat power density.
+- **Pink:** five one-pole filters (`24, 96, 384, 1536, 6144 Hz`) plus white feedthrough and an `18 Hz` DC blocker, normalised by its analytical RMS.
+- **Brown:** `32 Hz` leaky integrator with an `18 Hz` DC blocker.
+- **Green:** `500 Hz` band-pass (`Q = 0.72`).
+- **Warmth:** `130 Hz` band-pass (`Q = 1.15`), blended in proportion to the noise mix.
+- **Smoothing and headroom:** `5 Hz` control smoothing, a `volume²` loudness curve, soft `tanh` saturation and fades on start and stop.
+
+</details>
+
+## Tests
 
 ```sh
-node test.mjs
+node test.mjs          # web engine
+cd native && cargo test   # Windows app and Rust port
 ```
 
-It verifies spectral shape (`125, 500, 1000, 2000, 4000 Hz`), cross-color RMS loudness balance (`±2.5 dB`), Warmth low-end boost, perceptual volume taper, exact zero silence, startup-control snap, finite/bounded samples, 128-frame vs. continuous equivalence at 44.1, 48, and 96 kHz, and deterministic 48 kHz golden sample values.
+The engine tests cover spectral shape, loudness balance between colours, exact silence at zero, identical output whatever the block size at 44.1, 48 and 96 kHz, and fixed reference samples. `native/verify.ps1` runs longer audio checks, and [docs/testing.md](docs/testing.md) has the phone and Bluetooth checks.
 
-### Pixel & Bluetooth Check
+## Deploy the web app
 
-On a Pixel, run the lock-screen check once on the built-in speaker and once on a paired Bluetooth speaker:
-1. Start playback, lock the screen for at least 30 minutes, verify lock-screen Media Session controls appear and remain responsive.
-2. Verify Bluetooth disconnect pauses playback safely instead of routing loudly to the phone speaker, and **Resume** fades back in smoothly.
-3. Verify the Sleep Timer completes its 30-second fade-out while locked.
-4. Record the Pixel model, Android and browser versions, output device, and any gaps or clicks.
+```sh
+npx wrangler deploy
+```
 
-#### Pixel 10 Pro results, December 8, 2026
-
-- The install prompt appeared immediately, installation succeeded, and the installed app opened normally.
-- Faders and rotary controls moved smoothly. Preset Memory and light and dark modes looked good.
-- Playback worked once a noise fader was raised. Bluetooth playback, disconnect and resume, and the Sleep Timer passed in the user's test.
-- The Android and browser versions, Bluetooth device, 30-minute lock-screen run, lock-screen media controls, and whether the timer fade finished while locked were not recorded.
-
-**Usability follow-up.** Pressing Power with the noise faders down sounded like playback had failed. Consider an on-panel hint such as “Raise a noise fader to hear playback” when the app is running with the mix at zero. Consider short help text for individual controls that also works on touch screens.
-
-#### Overnight Bluetooth playback, December 9, 2026
-
-- Graham reported that Rainbow Noise played through the night on a Bluetooth speaker with the phone unplugged and the screen off, exceeding the 30-minute Bluetooth playback check.
-- He heard one or two clicks and suspected the Bluetooth connection. The cause is unknown. The speaker model and Android and browser versions were not reported.
-- Still to verify in a screen-off test are playback through the built-in speaker, lock-screen media controls, and the Sleep Timer fade-out.
+It deploys as Cloudflare Workers Static Assets. `.assetsignore` keeps development files off the site, and `_headers` sets caching and security headers.
