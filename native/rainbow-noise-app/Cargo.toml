@@ -30,3 +30,20 @@ windows-sys = { version = "0.61", features = [
 
 [dev-dependencies]
 anyhow = "1.0.105"
+
+[build-dependencies]
+embed-resource = "3"
+
+# The Windows installer, built by ..\package.ps1. It installs for the current
+# user only, and leaves %APPDATA%\Rainbow Noise in place on uninstall.
+[package.metadata.packager]
+product-name = "Rainbow Noise"
+identifier = "com.rainbownoise.app"
+formats = ["nsis"]
+icons = ["icon.ico"]
+out-dir = "../target/installer"
+binaries-dir = "../target/release"
+
+[package.metadata.packager.nsis]
+installer-icon = "icon.ico"
+installMode = "currentUser"
