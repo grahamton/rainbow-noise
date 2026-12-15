@@ -44,6 +44,17 @@ const WARMTH: usize = 5;
 const BEDSIDE: (f32, f32) = (420., 760.);
 const FULL: (f32, f32) = (1000., 680.);
 
+/// A change of colour mode fades over this many steps.
+const FADE_STEPS: u32 = 24;
+const FADE_STEP: Duration = Duration::from_millis(16);
+
+/// One swell and fall of the rings while playing.
+const BREATH: Duration = Duration::from_secs(8);
+/// The rings rest after this many breaths (two minutes), so that a night of
+/// playback costs no drawing.
+const BREATHS: u32 = 15;
+const DRAWER_SLIDE: Duration = Duration::from_millis(260);
+
 /// How long a control must rest before it is written, so a drag saves once.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
@@ -240,6 +251,11 @@ struct Panel {
     drawer: Option<Drawer>,
     /// The colour the window is tinted with.
     mode: usize,
+    /// The colours on screen, which fade towards those of `mode`.
+    shown: Palette,
+    fade: Option<Task<()>>,
+    /// Whether the window has focus, so is worth animating.
+    active: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -277,19 +293,43 @@ impl Panel {
                 let mode = present::strongest(&session.read(cx).player.controls());
                 if mode != this.mode {
                     this.mode = mode;
-                    theme::apply(PALETTES[mode], Some(window), cx);
+                    this.fade_colours(window, cx);
                 }
                 cx.notify();
             }),
         );
 
+        subscriptions.push(cx.observe_window_activation(window, |_, _, cx| cx.notify()));
+
         Self {
             session,
             sliders,
+            shown: PALETTES[mode],
+            fade: None,
+            active: false,
             drawer: None,
             mode,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Moves the window's colours to those of the current mode.
+    fn fade_colours(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let from = self.shown;
+        let to = PALETTES[self.mode];
+        self.fade = Some(cx.spawn_in(window, async move |this, cx| {
+            for step in 1..=FADE_STEPS {
+                cx.background_executor().timer(FADE_STEP).await;
+                let faded = this.update_in(cx, |this, window, cx| {
+                    this.shown = from.mix(to, step as f32 / FADE_STEPS as f32);
+                    theme::apply(this.shown, Some(window), cx);
+                    cx.notify();
+                });
+                if faded.is_err() {
+                    break;
+                }
+            }
+        }));
     }
 
     fn solo(&mut self, channel: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -467,7 +507,7 @@ impl Panel {
     /// The timer's lengths. Unless `compact`, with a large countdown above and
     /// a note below.
     fn timer_row(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = PALETTES[self.mode];
+        let palette = self.shown;
         let chosen = ButtonCustomVariant::new(cx)
             .color(color(palette.second))
             .foreground(color(palette.on_second))
@@ -526,13 +566,9 @@ impl Panel {
     }
 
     /// The play button in its two rings.
-    fn transport(
-        &self,
-        state: State,
-        palette: Palette,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn transport(&self, state: State, cx: &mut Context<Self>) -> impl IntoElement {
         let playing = state == State::Playing;
+        let palette = self.shown;
         let button = Button::new("power")
             .primary()
             .rounded(px(76.))
@@ -562,13 +598,28 @@ impl Panel {
                 .size(px(size))
                 .rounded_full()
         };
-        ring(280.).bg(color(palette.ring_outer)).child(
+        let outer = ring(280.).bg(color(palette.ring_outer)).child(
             ring(220.)
                 .bg(color(palette.ring_inner))
                 .border(px(6.))
                 .border_color(color(palette.second))
                 .child(button),
-        )
+        );
+        // The fixed frame keeps the swelling ring from moving its neighbours.
+        let frame = ring(300.);
+        if !(playing && self.active) {
+            return frame.child(outer);
+        }
+        frame.child(outer.with_animation(
+            "breathe",
+            Animation::new(BREATH * BREATHS).with_max_fps(30.),
+            move |ring, phase| {
+                let swell = (1. - (phase * BREATHS as f32 * std::f32::consts::TAU).cos()) / 2.;
+                let glow = color(palette.second).opacity(0.3 * swell);
+                ring.size(px(280. + 20. * swell))
+                    .bg(color(palette.ring_outer).blend(glow))
+            },
+        ))
     }
 
     /// One dot per noise colour; choosing one plays that colour alone.
@@ -580,12 +631,12 @@ impl Panel {
                 let ring = if i == mode {
                     color(PALETTES[i].accent)
                 } else {
-                    color(PALETTES[mode].bg)
+                    color(self.shown.bg)
                 };
                 let plain = ButtonCustomVariant::new(cx)
-                    .color(color(PALETTES[mode].bg))
-                    .hover(color(PALETTES[mode].surface))
-                    .active(color(PALETTES[mode].surface));
+                    .color(color(self.shown.bg))
+                    .hover(color(self.shown.surface))
+                    .active(color(self.shown.surface));
                 Button::new(("colour", i))
                     .custom(plain)
                     .rounded(px(22.))
@@ -689,7 +740,7 @@ impl Panel {
     /// The full mode's named colour buttons.
     fn colour_pills(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let controls = self.session.read(cx).player.controls();
-        let palette = PALETTES[self.mode];
+        let palette = self.shown;
         let mode = self.mode;
         let pills: Vec<_> = (0..present::CHANNELS.len())
             .map(|i| {
@@ -737,7 +788,7 @@ impl Panel {
         subtitle: String,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let palette = PALETTES[self.mode];
+        let palette = self.shown;
         let state = self.session.read(cx).player.state();
         let muted = cx.theme().muted_foreground;
         let countdown = present::countdown(self.session.read(cx).player.timer_remaining());
@@ -771,7 +822,7 @@ impl Panel {
             .items_center()
             .justify_center()
             .gap_6()
-            .child(self.transport(state, palette, cx))
+            .child(self.transport(state, cx))
             .child(
                 v_flex()
                     .items_center()
@@ -813,7 +864,10 @@ impl Panel {
             Drawer::Timer => ("Sleep timer", self.timer_row(false, cx).into_any_element()),
             Drawer::Presets => ("Presets", self.presets_section(cx).into_any_element()),
         };
-        let palette = PALETTES[self.mode];
+        let palette = self.shown;
+        // Stable while the drawer is open, so the slide plays once per opening.
+        let opening = drawer as usize;
+        let slide = || Animation::new(DRAWER_SLIDE).with_easing(ease_out_quint());
 
         v_flex()
             .absolute()
@@ -823,8 +877,10 @@ impl Panel {
                 div()
                     .id("drawer-backdrop")
                     .flex_1()
-                    .bg(hsla(0., 0., 0., 0.55))
-                    .on_click(cx.listener(|this, _, _, cx| this.open_drawer(None, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.open_drawer(None, cx)))
+                    .with_animation(("drawer-dim", opening), slide(), |backdrop, t| {
+                        backdrop.bg(hsla(0., 0., 0., 0.55 * t))
+                    }),
             )
             .child(
                 v_flex()
@@ -849,13 +905,17 @@ impl Panel {
                                     })),
                             ),
                     )
-                    .child(body),
+                    .child(body)
+                    .with_animation(("drawer-sheet", opening), slide(), |sheet, t| {
+                        sheet.relative().top(px(420. * (1. - t)))
+                    }),
             )
     }
 }
 
 impl Render for Panel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.active = window.is_window_active();
         let session = self.session.read(cx);
         let full = session.full;
         let state = session.player.state();
@@ -883,7 +943,6 @@ impl Render for Panel {
             return root.child(self.full_view(title, subtitle, cx));
         }
 
-        let palette = PALETTES[self.mode];
         let muted = cx.theme().muted_foreground;
         let header = h_flex()
             .w_full()
@@ -909,7 +968,7 @@ impl Render for Panel {
             .items_center()
             .justify_center()
             .gap_6()
-            .child(self.transport(state, palette, cx))
+            .child(self.transport(state, cx))
             .child(
                 v_flex()
                     .items_center()

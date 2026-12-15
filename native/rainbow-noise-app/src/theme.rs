@@ -71,6 +71,31 @@ pub const PALETTES: [Palette; 4] = [
     },
 ];
 
+impl Palette {
+    /// The palette `t` of the way from this one to `to`, with `t` from 0 to 1.
+    pub fn mix(self, to: Palette, t: f32) -> Palette {
+        let mix = |from: u32, to: u32| {
+            [16, 8, 0].into_iter().fold(0, |out, shift| {
+                let from = ((from >> shift) & 0xff) as f32;
+                let to = ((to >> shift) & 0xff) as f32;
+                out | ((from + (to - from) * t).round() as u32) << shift
+            })
+        };
+        Palette {
+            bg: mix(self.bg, to.bg),
+            surface: mix(self.surface, to.surface),
+            line: mix(self.line, to.line),
+            text: mix(self.text, to.text),
+            muted: mix(self.muted, to.muted),
+            accent: mix(self.accent, to.accent),
+            ring_outer: mix(self.ring_outer, to.ring_outer),
+            ring_inner: mix(self.ring_inner, to.ring_inner),
+            second: mix(self.second, to.second),
+            on_second: mix(self.on_second, to.on_second),
+        }
+    }
+}
+
 pub fn color(hex: u32) -> Hsla {
     rgb(hex).into()
 }
@@ -114,4 +139,17 @@ pub fn apply(palette: Palette, window: Option<&mut Window>, cx: &mut App) {
         c.button_foreground = text;
         (c.accent, c.accent_foreground) = (raised, text);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fade_starts_and_ends_on_its_palettes() {
+        let [white, pink, ..] = PALETTES;
+        assert_eq!(white.mix(pink, 0.).bg, white.bg);
+        assert_eq!(white.mix(pink, 1.).bg, pink.bg);
+        assert_eq!(white.mix(pink, 1.).accent, pink.accent);
+    }
 }
