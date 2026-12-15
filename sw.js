@@ -1,4 +1,4 @@
-const CACHE = 'rainbow-noise-v9';
+const CACHE = 'rainbow-noise-v10';
 const ASSETS = [
   './',
   './index.html',
