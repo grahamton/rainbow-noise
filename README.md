@@ -1,6 +1,6 @@
 # Rainbow Noise
 
-Rainbow Noise is an offline-first Web Audio sound machine for sleep and focus, styled as a vintage enamel instrument panel ([rainbowfetch.com](https://rainbowfetch.com)).
+Rainbow Noise is an offline-first Web Audio sound machine for sleep and focus, styled as a vintage enamel instrument panel ([rainbowfetch.com](https://rainbowfetch.com)). The web app is live at [noise.rainbowfetch.com](https://noise.rainbowfetch.com), and there is also a [Windows app](#windows-app).
 
 ## Local Run
 
@@ -38,6 +38,25 @@ npx wrangler deploy
 ```
 
 `.assetsignore` excludes development, test, and documentation files (`test.mjs`, `README.md`, `AGENTS.md`, `wrangler.jsonc`) from published assets, and `_headers` configures `no-cache` for `sw.js` alongside security headers.
+
+## Windows App
+
+A native Rust version lives in `native/`, with its own dark design. `noise-dsp` is a port of `dsp.mjs`, and `rainbow-noise-app` is the app: it keeps playing from the tray, answers media keys, and saves settings and a playback log in `%APPDATA%\Rainbow Noise`.
+
+It needs Rust 1.100 or later (MSVC) and the Windows SDK. From `native/`:
+
+```powershell
+cargo run -p rainbow-noise-app   # run it
+cargo test                       # test it
+.\verify.ps1                     # long-run audio checks; quit the app first
+```
+
+To build the installer, install [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) once, then run the script. It writes a per-user setup to `native/target/installer/`. The installer is unsigned, so Windows will warn before running it.
+
+```powershell
+cargo install cargo-packager --locked
+.\package.ps1
+```
 
 ## Verification
 
