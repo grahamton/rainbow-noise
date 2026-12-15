@@ -108,3 +108,7 @@ npx wrangler deploy
 ```
 
 It deploys as Cloudflare Workers Static Assets. `.assetsignore` keeps development files off the site, and `_headers` sets caching and security headers.
+
+## License
+
+[MIT](LICENSE). Use it, change it, share it.
