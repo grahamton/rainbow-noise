@@ -17,6 +17,8 @@ windows = { version = "0.62", features = [
   "Foundation",
   "Media",
   "Win32_Foundation",
+  "Win32_Media_Audio",
+  "Win32_System_Com",
   "Win32_System_WinRT",
 ] }
 windows-sys = { version = "0.61", features = [

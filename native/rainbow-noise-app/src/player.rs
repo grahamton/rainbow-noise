@@ -214,8 +214,39 @@ impl Drop for Player {
 /// The current default device, addressed by its id. cpal's "default device"
 /// handle would follow a change of default on its own, which could move
 /// playback from headphones to loud speakers.
+///
+/// This asks Windows directly. cpal's `Device::id` never frees the string
+/// that Windows hands back, so asking it five times a second all night used
+/// about 2.5 MB an hour.
 fn default_output_id() -> Option<DeviceId> {
-    cpal::default_host().default_output_device()?.id().ok()
+    use windows::Win32::Media::Audio::{
+        IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender,
+    };
+    use windows::Win32::System::Com::{
+        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    };
+
+    thread_local! {
+        // Windows wants COM started on each thread that uses it. If something
+        // else started it first in another mode, this does nothing and COM works.
+        static COM: () = {
+            // SAFETY: a plain call, repeated on a thread, which Windows allows.
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        };
+    }
+    COM.with(|()| ());
+
+    // SAFETY: each call is made with valid arguments, and the string that
+    // `GetId` returns is read once, then freed as Windows requires.
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+        let id = device.GetId().ok()?;
+        let text = id.to_string().ok();
+        CoTaskMemFree(Some(id.0 as *const _));
+        Some(DeviceId::new(cpal::HostId::Wasapi, text?))
+    }
 }
 
 fn current_output_device() -> Result<Device, cpal::Error> {
@@ -321,4 +352,59 @@ where
 fn random_seed() -> u32 {
     // `RandomState` is seeded from the operating system.
     RandomState::new().hash_one(Instant::now()) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+    /// Memory this process has committed, in bytes.
+    fn committed() -> usize {
+        let mut counters = PROCESS_MEMORY_COUNTERS::default();
+        // SAFETY: the pseudo-handle is always valid, and the pointer is to a
+        // structure of the size given.
+        unsafe {
+            K32GetProcessMemoryInfo(
+                GetCurrentProcess(),
+                &mut counters,
+                size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+            );
+        }
+        counters.PagefileUsage
+    }
+
+    /// The id must match the one cpal gives, or the app would think the default
+    /// device had changed and pause.
+    #[test]
+    fn the_default_output_id_matches_cpals() {
+        let cpals = cpal::default_host()
+            .default_output_device()
+            .and_then(|device| device.id().ok());
+        if cpals.is_none() {
+            return; // no audio output on this machine
+        }
+        assert_eq!(default_output_id(), cpals);
+    }
+
+    /// The app asks five times a second while playing, all night. The old way
+    /// lost about 140 bytes a call.
+    #[test]
+    fn asking_for_the_default_output_does_not_leak() {
+        let Some(first) = default_output_id() else {
+            return; // no audio output on this machine
+        };
+        for _ in 0..1_000 {
+            default_output_id();
+        }
+        let before = committed();
+        for _ in 0..20_000 {
+            assert_eq!(default_output_id().as_ref(), Some(&first));
+        }
+        let grew = committed().saturating_sub(before);
+        assert!(grew < 1_500_000, "grew by {grew} bytes in 20,000 calls");
+    }
 }
