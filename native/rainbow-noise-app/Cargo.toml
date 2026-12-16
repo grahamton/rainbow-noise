@@ -44,6 +44,11 @@ identifier = "com.rainbownoise.app"
 formats = ["nsis"]
 icons = ["icon.ico"]
 out-dir = "../target/installer"
+resources = [
+  { src = "../../fonts/OFL-Figtree.txt", target = "OFL-Figtree.txt" },
+  { src = "../../fonts/OFL-OpenDyslexic.txt", target = "OFL-OpenDyslexic.txt" },
+  { src = "../../fonts/OFL-AtkinsonHyperlegibleNext.txt", target = "OFL-AtkinsonHyperlegibleNext.txt" },
+]
 binaries-dir = "../target/release"
 
 [package.metadata.packager.nsis]

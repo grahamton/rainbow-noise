@@ -19,8 +19,9 @@ use rainbow_noise_app::eventlog;
 use rainbow_noise_app::instance;
 use rainbow_noise_app::player::{Player, State};
 use rainbow_noise_app::present;
-use rainbow_noise_app::settings::{self, Preset, Settings};
+use rainbow_noise_app::settings::{self, Preset, Settings, Typeface};
 use rainbow_noise_app::timer::TIMER_MINUTES;
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -35,6 +36,13 @@ const ABOUT: &str = "I got tired of hearing the same loop while trying to fall a
 The eight-hour tracks I found often sounded thin on my phone, too. So I built Rainbow Noise \
 to make its own sound as it plays. I’d love to turn it into a box you can plug in someday. \
 For now, I use it to focus or sleep. Hope you enjoy it too.";
+
+/// The bundled fonts, under the SIL Open Font License.
+const FONTS: [&[u8]; 3] = [
+    include_bytes!("../../../fonts/Figtree.ttf"),
+    include_bytes!("../../../fonts/OpenDyslexic.otf"),
+    include_bytes!("../../../fonts/AtkinsonHyperlegibleNext.ttf"),
+];
 
 /// Slider positions: the four channels in `present::CHANNELS` order, then these.
 const VOLUME: usize = 4;
@@ -72,6 +80,7 @@ struct Session {
     timer_done: bool,
     error: Option<String>,
     presets: Vec<Preset>,
+    typeface: Typeface,
     /// Where settings are saved, unless the file there must be left alone.
     path: Option<PathBuf>,
     /// When the controls last changed, if not yet saved.
@@ -98,6 +107,7 @@ impl Session {
             timer_done: false,
             error: None,
             presets: saved.presets,
+            typeface: saved.typeface,
             path: path.filter(|_| writable),
             changed: None,
             save_failed: !writable,
@@ -120,6 +130,7 @@ impl Session {
         let settings = Settings {
             controls: self.player.controls(),
             presets: self.presets.clone(),
+            typeface: self.typeface,
         };
         let result = settings::save(path, &settings);
         if let Err(error) = &result {
@@ -260,6 +271,8 @@ struct Panel {
     drawer: Option<Drawer>,
     /// The colour the window is tinted with.
     mode: usize,
+    /// The font the window is drawn in.
+    typeface: Typeface,
     /// The colours on screen, which fade towards those of `mode`.
     shown: Palette,
     fade: Option<Task<()>>,
@@ -296,10 +309,16 @@ impl Panel {
             })
             .collect();
         let mode = present::strongest(&session.read(cx).player.controls());
-        theme::apply(PALETTES[mode], Some(window), cx);
+        let typeface = session.read(cx).typeface;
+        theme::apply(PALETTES[mode], typeface.family(), Some(window), cx);
         subscriptions.push(
             cx.observe_in(&session, window, |this, session, window, cx| {
                 let mode = present::strongest(&session.read(cx).player.controls());
+                let typeface = session.read(cx).typeface;
+                if typeface != this.typeface {
+                    this.typeface = typeface;
+                    theme::apply(this.shown, typeface.family(), Some(window), cx);
+                }
                 if mode != this.mode {
                     this.mode = mode;
                     this.fade_colours(window, cx);
@@ -313,6 +332,7 @@ impl Panel {
         Self {
             session,
             sliders,
+            typeface,
             shown: PALETTES[mode],
             fade: None,
             active: false,
@@ -331,7 +351,7 @@ impl Panel {
                 cx.background_executor().timer(FADE_STEP).await;
                 let faded = this.update_in(cx, |this, window, cx| {
                     this.shown = from.mix(to, step as f32 / FADE_STEPS as f32);
-                    theme::apply(this.shown, Some(window), cx);
+                    theme::apply(this.shown, this.typeface.family(), Some(window), cx);
                     cx.notify();
                 });
                 if faded.is_err() {
@@ -502,7 +522,7 @@ impl Panel {
         h_flex()
             .w_full()
             .gap_3()
-            .child(div().w(px(64.)).child(label))
+            .child(div().w(px(104.)).child(label))
             .child(
                 div().flex_1().child(
                     Slider::new(&self.sliders[slider])
@@ -510,7 +530,7 @@ impl Panel {
                         .w_full(),
                 ),
             )
-            .child(div().w(px(40.)).text_right().child(format!("{value}%")))
+            .child(div().w(px(52.)).text_right().child(format!("{value}%")))
     }
 
     /// The timer's lengths. Unless `compact`, with a large countdown above and
@@ -746,6 +766,44 @@ impl Panel {
             })
     }
 
+    /// Opens the font choice, each name in its own font.
+    fn font_button(&self) -> Button {
+        let session = self.session.clone();
+        Button::new("font")
+            .label("Font")
+            .ghost()
+            .on_click(move |_, window, cx| {
+                let session = session.clone();
+                window.open_dialog(cx, move |dialog, _, cx| {
+                    let chosen = session.read(cx).typeface;
+                    let choices: Vec<_> = Typeface::ALL
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, face)| {
+                            let session = session.clone();
+                            Button::new(("face", i))
+                                .label(face.label())
+                                .h(px(44.))
+                                .w_full()
+                                .selected(face == chosen)
+                                .when(face == chosen, |b| b.primary())
+                                .when_some(face.family(), |b, family| b.font_family(family))
+                                .on_click(move |_, _, cx| {
+                                    session.update(cx, |session, cx| {
+                                        session.typeface = face;
+                                        session.changed = Some(Instant::now());
+                                        cx.notify();
+                                    });
+                                })
+                        })
+                        .collect();
+                    dialog
+                        .title("Font")
+                        .child(v_flex().gap_2().children(choices))
+                });
+            })
+    }
+
     /// The full mode's named colour buttons.
     fn colour_pills(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let controls = self.session.read(cx).player.controls();
@@ -814,14 +872,18 @@ impl Panel {
             .child(div().text_sm().text_color(muted).child("Rainbow Noise"))
             .child(self.colour_pills(cx))
             .child(
-                h_flex().gap_2().child(Self::about_button()).child(
-                    Button::new("bedside")
-                        .label("Bedside view")
-                        .ghost()
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.set_full(false, window, cx);
-                        })),
-                ),
+                h_flex()
+                    .gap_2()
+                    .child(self.font_button())
+                    .child(Self::about_button())
+                    .child(
+                        Button::new("bedside")
+                            .label("Bedside view")
+                            .ghost()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.set_full(false, window, cx);
+                            })),
+                    ),
             );
 
         let player = v_flex()
@@ -953,23 +1015,32 @@ impl Render for Panel {
         }
 
         let muted = cx.theme().muted_foreground;
-        let header = h_flex()
-            .w_full()
-            .h(px(56.))
-            .justify_between()
-            .pl_6()
-            .pr_4()
-            .child(div().text_sm().text_color(muted).child("Rainbow Noise"))
-            .child(
-                h_flex().gap_2().child(Self::about_button()).child(
-                    Button::new("full")
-                        .label("Full mode")
-                        .ghost()
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.set_full(true, window, cx);
-                        })),
-                ),
-            );
+        let header =
+            h_flex()
+                .w_full()
+                .h(px(56.))
+                .justify_between()
+                .pl_6()
+                .pr_4()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(muted)
+                        .when(self.typeface != Typeface::OpenDyslexic, |name| {
+                            name.child("Rainbow Noise")
+                        }),
+                )
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(self.font_button())
+                        .child(Self::about_button())
+                        .child(Button::new("full").label("Full mode").ghost().on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.set_full(true, window, cx);
+                            }),
+                        )),
+                );
 
         let centre = v_flex()
             .flex_1()
@@ -1103,6 +1174,10 @@ fn main() {
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
             gpui_kit::init(cx);
+            let fonts = FONTS.map(Cow::Borrowed).to_vec();
+            if let Err(error) = cx.text_system().add_fonts(fonts) {
+                eventlog::write(&format!("could not load the fonts: {error}"));
+            }
             cx.set_global(MainWindow::default());
             let session = cx.new(|_| Session::new());
 

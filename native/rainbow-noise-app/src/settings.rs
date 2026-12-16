@@ -58,10 +58,60 @@ pub fn summary(mix: Mix) -> String {
     format!("WHT {white} · PNK {pink} · BRN {brown} · GRN {green} · WRM {warmth}")
 }
 
+/// The typeface of the window, one of the web app's four choices.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Typeface {
+    #[default]
+    Figtree,
+    OpenDyslexic,
+    Atkinson,
+    System,
+}
+
+impl Typeface {
+    pub const ALL: [Typeface; 4] = [
+        Typeface::Figtree,
+        Typeface::OpenDyslexic,
+        Typeface::Atkinson,
+        Typeface::System,
+    ];
+
+    /// The name it is saved under.
+    fn key(self) -> &'static str {
+        match self {
+            Typeface::Figtree => "figtree",
+            Typeface::OpenDyslexic => "opendyslexic",
+            Typeface::Atkinson => "atkinson",
+            Typeface::System => "system",
+        }
+    }
+
+    /// The name it is shown under.
+    pub fn label(self) -> &'static str {
+        match self {
+            Typeface::Figtree => "Figtree",
+            Typeface::OpenDyslexic => "OpenDyslexic",
+            Typeface::Atkinson => "Atkinson Hyperlegible",
+            Typeface::System => "System",
+        }
+    }
+
+    /// The font family to ask for, or `None` for the toolkit's own.
+    pub fn family(self) -> Option<&'static str> {
+        match self {
+            Typeface::Figtree => Some("Figtree"),
+            Typeface::OpenDyslexic => Some("OpenDyslexic"),
+            Typeface::Atkinson => Some("Atkinson Hyperlegible Next"),
+            Typeface::System => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
     pub controls: Controls,
     pub presets: Vec<Preset>,
+    pub typeface: Typeface,
 }
 
 /// `%APPDATA%\Rainbow Noise\settings.json`.
@@ -148,6 +198,7 @@ pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
         "warmth": c.warmth,
         "volume": c.volume,
         "presets": presets,
+        "font": settings.typeface.key(),
     });
 
     let temporary = path.with_extension("json.tmp");
@@ -183,7 +234,15 @@ fn parse(value: &Value) -> Settings {
             })
         })
         .collect();
-    Settings { controls, presets }
+    let typeface = Typeface::ALL
+        .into_iter()
+        .find(|face| value["font"].as_str() == Some(face.key()))
+        .unwrap_or_default();
+    Settings {
+        controls,
+        presets,
+        typeface,
+    }
 }
 
 #[cfg(test)]
@@ -214,6 +273,7 @@ mod tests {
                 name: "Deep Rain".into(),
                 mix: [0.0, 0.2, 0.9, 0.0, 0.5],
             }],
+            typeface: Typeface::OpenDyslexic,
         }
     }
 

@@ -2,7 +2,7 @@
 //! tonal pair of accents. Values come from the NOISE-13 design canvas.
 
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{App, Hsla, Window, rgb};
+use gpui_kit::{App, Global, Hsla, SharedString, Window, rgb};
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -100,8 +100,23 @@ pub fn color(hex: u32) -> Hsla {
     rgb(hex).into()
 }
 
-/// Gives the toolkit's own controls the palette's colours.
-pub fn apply(palette: Palette, window: Option<&mut Window>, cx: &mut App) {
+/// The toolkit's font, kept for the system choice.
+struct SystemFont(SharedString);
+
+impl Global for SystemFont {}
+
+/// Gives the toolkit's own controls the palette's colours and the chosen font.
+pub fn apply(
+    palette: Palette,
+    family: Option<&'static str>,
+    window: Option<&mut Window>,
+    cx: &mut App,
+) {
+    if !cx.has_global::<SystemFont>() {
+        let font = Theme::global(cx).font_family.clone();
+        cx.set_global(SystemFont(font));
+    }
+    let family = family.map_or_else(|| cx.global::<SystemFont>().0.clone(), SharedString::from);
     Theme::change(ThemeMode::Dark, window, cx);
     let [bg, surface, line, text, muted, accent, raised] = [
         palette.bg,
@@ -114,6 +129,7 @@ pub fn apply(palette: Palette, window: Option<&mut Window>, cx: &mut App) {
     ]
     .map(color);
     Theme::update(cx, |theme| {
+        theme.font_family = family;
         let c = &mut theme.colors;
         c.background = bg;
         c.foreground = text;
