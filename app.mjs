@@ -652,6 +652,23 @@ $('play').addEventListener('click', event => {
   if (event.isTrusted) togglePlayback();
 });
 
+$('stop').addEventListener('click', async () => {
+  await stopPlayback();
+  $('play').focus();
+});
+
+// Space plays and stops when nothing else has the keyboard. A focused button or
+// slider keeps its own use of the key.
+document.addEventListener('keydown', event => {
+  if (event.code !== 'Space' || !event.isTrusted || event.repeat) return;
+  if (event.ctrlKey || event.altKey || event.metaKey) return;
+  if (event.target !== document.body && event.target !== document.documentElement) return;
+  if (document.querySelector('dialog[open]')) return;
+  if (CSS.supports('selector(:popover-open)') && document.querySelector('.sheet:popover-open')) return;
+  event.preventDefault();
+  togglePlayback();
+});
+
 window.addEventListener('pagehide', () => {
   if (!context) return;
   muteOutput();

@@ -86,6 +86,8 @@ body[data-state="playing"] .rings { animation: breathe 8s ease-in-out 15; }
 .now { text-align: center; }
 .title { font-size: 30px; overflow-wrap: anywhere; }
 .status { font-size: 14px; color: var(--muted); }
+#stop { display: none; margin-top: 8px; padding: 0 24px; background: var(--raised); }
+body[data-state="paused"] #stop { display: inline-block; }
 .dots { display: flex; gap: 12px; }
 .dots button { display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 50%; background: none; border: 2px solid transparent; }
 .dots button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--dot) 55%, transparent); background: color-mix(in srgb, var(--dot) 14%, transparent); }
