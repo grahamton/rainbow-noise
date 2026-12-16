@@ -5,12 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" id="theme-color" content="#101113">
-  <script>
-  try {
-    const font = localStorage.getItem('rainbow-noise-font');
-    if (font) document.documentElement.dataset.font = font;
-  } catch {}
-  </script>
+  <script src="./boot.js"></script>
   <title>Rainbow Noise — A sound machine for the (un)sleepy and (un)focused</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
@@ -118,10 +113,10 @@
     <form method="dialog">
       <fieldset class="fonts">
         <legend class="visually-hidden">Font</legend>
-        <label style="font-family: Figtree, system-ui"><input type="radio" name="font" value="figtree"> Figtree</label>
-        <label style="font-family: OpenDyslexic, system-ui"><input type="radio" name="font" value="opendyslexic"> OpenDyslexic</label>
-        <label style="font-family: 'Atkinson Hyperlegible Next', system-ui"><input type="radio" name="font" value="atkinson"> Atkinson Hyperlegible</label>
-        <label style="font-family: system-ui"><input type="radio" name="font" value="system"> System</label>
+        <label class="face-figtree"><input type="radio" name="font" value="figtree"> Figtree</label>
+        <label class="face-opendyslexic"><input type="radio" name="font" value="opendyslexic"> OpenDyslexic</label>
+        <label class="face-atkinson"><input type="radio" name="font" value="atkinson"> Atkinson Hyperlegible</label>
+        <label class="face-system"><input type="radio" name="font" value="system"> System</label>
       </fieldset>
       <div class="actions"><button type="submit" class="primary">Done</button></div>
     </form>

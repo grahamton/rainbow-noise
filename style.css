@@ -146,6 +146,10 @@ dialog p, .field, .fonts { margin: 16px 0 0; }
 .field input { min-height: 44px; padding: 0 16px; border-radius: 16px; border: 1px solid var(--edge); background: var(--bg); }
 .fonts { display: flex; flex-direction: column; padding: 0; border: 0; }
 .fonts label { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.face-figtree { font-family: 'Figtree', system-ui; }
+.face-opendyslexic { font-family: 'OpenDyslexic', system-ui; }
+.face-atkinson { font-family: 'Atkinson Hyperlegible Next', system-ui; }
+.face-system { font-family: system-ui; }
 .fonts input { width: 18px; height: 18px; accent-color: var(--accent); }
 .actions { display: flex; flex-direction: row-reverse; gap: 8px; margin-top: 24px; }
 .actions button { padding: 0 20px; }

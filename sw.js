@@ -5,6 +5,7 @@ const ASSETS = [
   './app.mjs?v=12',
   './dsp.mjs',
   './share.mjs',
+  './boot.js',
   './worklet.mjs',
   './manifest.webmanifest',
   './icon.svg',
