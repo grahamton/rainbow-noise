@@ -36,7 +36,7 @@ body {
   flex-direction: column;
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.4 var(--font);
+  font: 1rem/1.4 var(--font);
   font-variant-numeric: tabular-nums;
   transition: background-color .4s, color .4s;
 }
@@ -54,18 +54,20 @@ button {
 button:disabled { cursor: default; opacity: .6; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.note { color: var(--muted); font-size: 14px; }
+.note { color: var(--muted); font-size: 0.875rem; }
 
-.top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; padding: 0 16px 0 24px; }
-.top h1 { font-size: 14px; font-weight: 400; color: var(--muted); }
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; padding: 0 16px 0 24px; }
+.top h1 { font-size: 0.875rem; font-weight: 400; color: var(--muted); }
 .top-actions { display: flex; }
-.link { background: none; font-size: 14px; padding: 0 8px; }
+.link { background: none; font-size: 0.875rem; padding: 0 8px; }
 .pills { display: none; gap: 8px; }
 .pill { display: flex; align-items: center; gap: 8px; padding: 0 18px; }
 .pill[aria-pressed="true"] { background: var(--second); color: var(--on-second); }
 
 .dot { width: 24px; height: 24px; border-radius: 50%; flex: none; background: var(--dot); }
 .pill .dot { width: 12px; height: 12px; }
+/* A ring as well as a fill, so the choice does not rest on colour. */
+.pill[aria-pressed="true"], .segments button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 [data-solo="white"] { --dot: #E9E6DC; }
 [data-solo="pink"] { --dot: #F2A7B8; }
 [data-solo="brown"] { --dot: #D9A679; }
@@ -84,17 +86,17 @@ body[data-state="playing"] #play .icon-stop { display: block; }
 body[data-state="playing"] .rings { animation: breathe 8s ease-in-out 15; }
 @keyframes breathe { 50% { transform: scale(1.07); } }
 .now { text-align: center; }
-.title { font-size: 30px; overflow-wrap: anywhere; }
-.status { font-size: 14px; color: var(--muted); }
+.title { font-size: 1.875rem; overflow-wrap: anywhere; }
+.status { font-size: 0.875rem; color: var(--muted); }
 #stop { display: none; margin-top: 8px; padding: 0 24px; background: var(--raised); }
 body[data-state="paused"] #stop { display: inline-block; }
-.dots { display: flex; gap: 12px; }
-.dots button { display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 50%; background: none; border: 2px solid transparent; }
+.dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.dots button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 64px; padding: 8px 4px; border-radius: 22px; font-size: 0.8125rem; background: none; border: 2px solid transparent; }
 .dots button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--dot) 55%, transparent); background: color-mix(in srgb, var(--dot) 14%, transparent); }
 
-.tabs { display: flex; gap: 8px; padding: 16px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
-.tabs button { flex: 1; min-width: 0; padding: 0; white-space: nowrap; min-height: 56px; border-radius: 22px; background: var(--raised); display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.tabs small { font-size: 12px; color: var(--muted); }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.tabs button { flex: 1 1 auto; max-width: 100%; overflow-wrap: anywhere; padding: 4px 8px; min-height: 56px; border-radius: 22px; line-height: 1.25; background: var(--raised); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.tabs small { font-size: 0.8125rem; color: var(--muted); }
 
 /* Narrow: each tool is a sheet from the bottom. Without popover support they simply stay on the page. */
 .sheet { display: flex; flex-direction: column; gap: 16px; padding: 16px 24px 28px; background: var(--surface); }
@@ -106,7 +108,7 @@ body[data-state="paused"] #stop { display: inline-block; }
 @supports not selector(:popover-open) { .tabs, .close { display: none; } }
 .sheet::backdrop { background: rgb(0 0 0 / .55); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.sheet-head h2 { font-size: 20px; flex: 1; }
+.sheet-head h2 { font-size: 1.25rem; flex: 1; }
 .countdown { color: var(--muted); }
 .close { background: none; }
 
@@ -137,10 +139,10 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bo
 
 dialog { width: min(420px, calc(100% - 32px)); padding: 24px; border: 0; border-radius: 32px; box-shadow: 0 24px 64px rgb(0 0 0 / .5); background: var(--surface); color: var(--text); }
 dialog::backdrop { background: rgb(0 0 0 / .55); }
-dialog h2 { font-size: 20px; }
+dialog h2 { font-size: 1.25rem; }
 dialog p, .field, .fonts { margin: 16px 0 0; }
 .field { display: flex; flex-direction: column; gap: 4px; }
-.field input { min-height: 44px; padding: 0 16px; border-radius: 16px; border: 0; background: var(--bg); }
+.field input { min-height: 44px; padding: 0 16px; border-radius: 16px; border: 1px solid var(--edge); background: var(--bg); }
 .fonts { display: flex; flex-direction: column; padding: 0; border: 0; }
 .fonts label { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
 .fonts input { width: 18px; height: 18px; accent-color: var(--accent); }
@@ -169,7 +171,7 @@ dialog p, .field, .fonts { margin: 16px 0 0; }
   .sheet { padding: 16px 32px; gap: 12px; }
   /* Also undoes the sheet styling, whether or not popovers are supported. */
   .tools .sheet[id] { display: flex; position: static; inset: auto; width: auto; max-width: none; max-height: none; overflow: visible; margin: 0; border-radius: 0; padding: 10px 32px; background: none; }
-  .sheet-head h2 { font-size: 16px; }
+  .sheet-head h2 { font-size: 1rem; }
 }
 
 /* Short screens. A phone on its side puts the title and dots beside the rings. */
@@ -237,4 +239,19 @@ dialog[open] { animation: grow .25s ease-out; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* Asked for more contrast: outline every control. */
+@media (prefers-contrast: more) {
+  button, .dots button { border: 2px solid var(--muted); }
+  :root body { --muted: var(--text); }
+}
+
+/* Windows high contrast and other forced palettes drop fills and shadows. */
+@media (forced-colors: active) {
+  button, .dots button, .field input { border: 1px solid ButtonBorder; }
+  :root .pill[aria-pressed="true"], :root .segments button[aria-pressed="true"], :root .dots button[aria-pressed="true"], :root .preset button[aria-pressed="true"], :root .preset.active button { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+  input[type="range"] { -webkit-appearance: auto; appearance: auto; }
+  .dot { forced-color-adjust: none; border: 1px solid CanvasText; }
+  .sheet, dialog, .tools { border: 1px solid CanvasText; }
 }
