@@ -60,6 +60,7 @@ button:disabled { cursor: default; opacity: .6; }
 .top h1 { font-size: 0.875rem; font-weight: 400; color: var(--muted); }
 .top-actions { display: flex; }
 .link { background: none; font-size: 0.875rem; padding: 0 8px; }
+.link[hidden] { display: none; }
 .pills { display: none; gap: 8px; }
 .pill { display: flex; align-items: center; gap: 8px; padding: 0 18px; }
 .pill[aria-pressed="true"] { background: var(--second); color: var(--on-second); }

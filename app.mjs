@@ -453,6 +453,32 @@ function loadSharedMix() {
 
 window.addEventListener('hashchange', loadSharedMix);
 
+// Install button, offered only where the browser says the app can be installed.
+let installPrompt = null;
+
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  installPrompt = event;
+  $('install').hidden = false;
+});
+
+$('install').addEventListener('click', async () => {
+  const prompt = installPrompt;
+  installPrompt = null;
+  $('install').hidden = true;
+  await prompt?.prompt();
+});
+
+window.addEventListener('appinstalled', () => {
+  $('install').hidden = true;
+});
+
+// An app shortcut such as ?timer=30 sets the timer. It never starts playback.
+function loadShortcutTimer() {
+  const step = TIMER_MINUTES.indexOf(Number(new URLSearchParams(location.search).get('timer')));
+  if (step > 0) setTimerStep(step);
+}
+
 // Silent WAV keepalive + Media Session for Pixel lock-screen & Bluetooth stability.
 function ensureKeepaliveAudio() {
   if (keepaliveAudio) return keepaliveAudio;
@@ -717,6 +743,7 @@ window.addEventListener('pagehide', () => {
 updateControlsUI();
 updateTransportUI();
 loadSharedMix();
+loadShortcutTimer();
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
   window.addEventListener('load', () => {
