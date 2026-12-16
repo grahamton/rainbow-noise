@@ -2,22 +2,31 @@
 
 ## Project Structure & Module Organization
 
-Rainbow Noise is a zero-build static Web Audio PWA designed for deployment on Cloudflare Workers Static Assets. All source, PWA, and configuration files live at the repository root.
+Rainbow Noise is a zero-build static Web Audio PWA designed for deployment on Cloudflare Workers Static Assets. The web app's source, PWA, and configuration files live at the repository root; the native Windows app lives in `native/` (see below).
 
 - `index.html` and `style.css` define the vintage enamel instrument panel layout, day/night color-scheme tokens, vertical faders, rotary controls, VU meter SVG, and native preset `<dialog>`.
 - `app.mjs` handles UI controls, `localStorage` persistence, custom presets, Sleep Timer readout, VU animation, silent WAV keepalive, `MediaSession` integration, Service Worker registration, and Play/Stop/Resume transport.
 - `worklet.mjs` registers the `rainbow-noise` AudioWorklet processor, runs audio-thread Sleep Timer fade-outs, reports visibility-gated RMS meter levels, and passes controls and output buffers to `dsp.mjs`.
-- `dsp.mjs` generates deterministic seeded mono audio (White, Pink, Brown, Green, Warmth, perceptual Volume) with zero browser API dependencies, serving as the reference for a future Rust port.
+- `dsp.mjs` generates deterministic seeded mono audio (White, Pink, Brown, Green, Warmth, perceptual Volume) with zero browser API dependencies, serving as the reference for the Rust port in `native/noise-dsp`.
 - `test.mjs` exercises `dsp.mjs` directly in Node.
 - `manifest.webmanifest`, `sw.js`, `icon.svg`, `icon-192.png`, and `icon-512.png` provide offline-first PWA support.
 - `wrangler.jsonc`, `.assetsignore`, `_headers`, and `.gitignore` configure Cloudflare Workers Static Assets deployment and exclude dev/test files from publishing.
 - `README.md` covers local setup, DSP/Rust reference details, Cloudflare deployment, and `docs/testing.md` has the Pixel device checks.
+
+## Native Windows App (`native/`)
+
+A Cargo workspace (Rust 1.100+, MSVC) that is not part of the web deployment.
+
+- `noise-dsp` is a dependency-free port of `dsp.mjs`. It must stay in parity: `tests/parity.rs` compares it with blocks from `tests/export-reference.mjs`.
+- `rainbow-noise-app` is the Windows app: gpui-kit UI (`src/main.rs`) and cpal WASAPI audio (`src/player.rs`). The audio callback in `src/render.rs` never allocates, locks or does I/O.
+- Settings and `events.log` live in `%APPDATA%\Rainbow Noise\`.
 
 ## Build, Test, and Development Commands
 
 - From the root, run `py -3 -m http.server 8000 --bind 127.0.0.1` on Windows or `python3 -m http.server 8000 --bind 127.0.0.1` on macOS or Linux. Open `http://localhost:8000` in a browser with AudioWorklet support. For testing on another device, serve on that device's localhost or use trusted HTTPS.
 - Run `node test.mjs` for the DSP checks. The script uses Node's built-in `node:assert/strict` and requires no dependency installation.
 - Deploy to Cloudflare Workers Static Assets with `npx wrangler deploy`.
+- From `native/`: `cargo test`, `cargo clippy --all-targets`, and `cargo fmt --check`. `.\verify.ps1 [minutes] [hours] [-NoLoad]` runs unattended audio checks (quit the running app first), and `.\package.ps1` builds the installer into `target\installer` (needs cargo-packager). Release builds need the Windows SDK `rc.exe` in `RC`; both scripts set it.
 
 ## Coding Style & Naming Conventions
 

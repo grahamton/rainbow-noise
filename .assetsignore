@@ -2,7 +2,6 @@
 .gitignore
 .assetsignore
 AGENTS.md
-HANDOFF.md
 README.md
 test.mjs
 wrangler.jsonc
@@ -12,3 +11,4 @@ native
 
 docs
 LICENSE
+design
