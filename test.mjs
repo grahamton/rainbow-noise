@@ -154,6 +154,13 @@ for (const rate of [44100, 48000, 96000]) {
   assert(whole.every(x => Number.isFinite(x) && Math.abs(x) <= 0.721));
 }
 
+// Controls glided to zero arrive there, so none lingers on denormal numbers.
+const gliding = new Noise(48000, 1, { white: 1, pink: 1, brown: 1, green: 1, warmth: 1, volume: 1 });
+const off = { white: 0, pink: 0, brown: 0, green: 0, warmth: 0, volume: 0 };
+gliding.set(off);
+gliding.render(new Float32Array(48000 * 2));
+assert.deepEqual(gliding.current, off);
+
 // Deterministic golden check at 48 kHz for future Rust parity verification.
 const goldenEngineA = new Noise(48000, 123456, {
   white: 0.4,

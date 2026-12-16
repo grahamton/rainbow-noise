@@ -161,6 +161,30 @@ fn spectral_shape_and_balance() {
 }
 
 #[test]
+fn controls_glided_to_zero_arrive() {
+    let ones = Controls {
+        white: 1.0,
+        pink: 1.0,
+        brown: 1.0,
+        green: 1.0,
+        warmth: 1.0,
+        volume: 1.0,
+    };
+    let zeros = Controls {
+        white: 0.0,
+        pink: 0.0,
+        brown: 0.0,
+        green: 0.0,
+        warmth: 0.0,
+        volume: 0.0,
+    };
+    let mut noise = engine(48000, 1, ones);
+    noise.set(zeros);
+    render(&mut noise, 48000 * 2);
+    assert_eq!(noise.current(), zeros);
+}
+
+#[test]
 fn warmth_boosts_low_end() {
     for rate in RATES {
         let (dry, _) = settled_bands(rate, 99, WHITE);

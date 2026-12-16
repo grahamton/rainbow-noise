@@ -29,8 +29,11 @@ pub fn claim(name: &str) -> io::Result<Option<Instance>> {
     // The event comes first, so that it exists for whoever finds the mutex.
     // SAFETY: the name is null-terminated and outlives the call.
     let show = owned(unsafe { CreateEventW(null(), 0, 0, wide("show").as_ptr()) })?;
+    // Named here, so that nothing is freed between the call and reading its
+    // error, which freeing could overwrite.
+    let mutex_name = wide("mutex");
     // SAFETY: as above.
-    let mutex = unsafe { CreateMutexW(null(), 0, wide("mutex").as_ptr()) };
+    let mutex = unsafe { CreateMutexW(null(), 0, mutex_name.as_ptr()) };
     // SAFETY: reads this thread's last error, set by the call just made.
     let taken = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
     let mutex = owned(mutex)?;

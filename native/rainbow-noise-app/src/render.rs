@@ -158,6 +158,9 @@ impl Renderer {
     where
         T: Copy + cpal::FromSample<f32>,
     {
+        if channels == 0 {
+            return;
+        }
         self.noise.set(self.shared.controls());
         self.read_timer();
         if self.fade_out_step.is_none() && self.shared.fading_out.load(Relaxed) {

@@ -12,6 +12,9 @@ const controls = Object.keys(DEFAULT_CONTROLS);
 const pinkHz = [24, 96, 384, 1536, 6144];
 const pinkWeights = [16, 8, 4, 2, 1];
 const pinkWhite = 0.5;
+// A gliding control this close to its target jumps to it. Without this, one
+// gliding to zero lingers on denormal numbers, which are slow to compute.
+const snap = 1e-9;
 
 export class Noise {
   constructor(rate, seed, initialControls) {
@@ -88,6 +91,7 @@ export class Noise {
     for (let i = 0; i < out.length; i++) {
       for (const k of controls) {
         c[k] += (t[k] - c[k]) * this.smooth;
+        if (Math.abs(t[k] - c[k]) < snap) c[k] = t[k];
       }
       const x = this.random();
       this.brown += this.leak * (x - this.brown);

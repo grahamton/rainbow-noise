@@ -7,6 +7,9 @@ use std::f64::consts::PI;
 const PINK_HZ: [f64; 5] = [24.0, 96.0, 384.0, 1536.0, 6144.0];
 const PINK_WEIGHTS: [f64; 5] = [16.0, 8.0, 4.0, 2.0, 1.0];
 const PINK_WHITE: f64 = 0.5;
+/// A gliding control this close to its target jumps to it. Without this, one
+/// gliding to zero lingers on denormal numbers, which are slow to compute.
+const SNAP: f64 = 1e-9;
 
 /// Normalized `0..=1` control values.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,12 +56,19 @@ impl Controls {
     }
 
     fn approach(&mut self, target: &Self, amount: f64) {
-        self.white += (target.white - self.white) * amount;
-        self.pink += (target.pink - self.pink) * amount;
-        self.brown += (target.brown - self.brown) * amount;
-        self.green += (target.green - self.green) * amount;
-        self.warmth += (target.warmth - self.warmth) * amount;
-        self.volume += (target.volume - self.volume) * amount;
+        glide(&mut self.white, target.white, amount);
+        glide(&mut self.pink, target.pink, amount);
+        glide(&mut self.brown, target.brown, amount);
+        glide(&mut self.green, target.green, amount);
+        glide(&mut self.warmth, target.warmth, amount);
+        glide(&mut self.volume, target.volume, amount);
+    }
+}
+
+fn glide(value: &mut f64, target: f64, amount: f64) {
+    *value += (target - *value) * amount;
+    if (target - *value).abs() < SNAP {
+        *value = target;
     }
 }
 

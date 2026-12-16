@@ -79,6 +79,8 @@ struct Session {
     save_failed: bool,
     next_beat: Instant,
     last_tick: Instant,
+    /// The countdown second last drawn, so that it is drawn once.
+    shown_second: Option<u128>,
 }
 
 impl Session {
@@ -101,6 +103,7 @@ impl Session {
             save_failed: !writable,
             next_beat: Instant::now(),
             last_tick: Instant::now(),
+            shown_second: None,
         }
     }
 
@@ -234,7 +237,13 @@ impl Session {
             self.timer_done = true;
             return true;
         }
-        due || self.player.timer_remaining().is_some()
+        // Rounded up, as the countdown shows it.
+        let second = self
+            .player
+            .timer_remaining()
+            .map(|left| left.as_millis().div_ceil(1000));
+        let ticked = second != std::mem::replace(&mut self.shown_second, second);
+        due || ticked
     }
 }
 
