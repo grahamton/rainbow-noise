@@ -172,6 +172,28 @@ dialog p, .field, .fonts { margin: 16px 0 0; }
   .sheet-head h2 { font-size: 16px; }
 }
 
+/* Short screens. A phone on its side puts the title and dots beside the rings. */
+@media (max-width: 899px) and (max-height: 600px) {
+  .top { min-height: 44px; }
+  .rings { width: min(220px, calc(100vh - 150px)); width: min(220px, calc(100dvh - 150px)); height: auto; aspect-ratio: 1; }
+  .ring { width: 80%; height: 80%; border-width: 8px; }
+  #play { width: 70%; height: 70%; }
+  #play svg { width: 44px; height: 44px; }
+  .tabs { padding-top: 8px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .tabs button { min-height: 48px; }
+}
+@media (max-width: 899px) and (max-height: 600px) and (orientation: landscape) {
+  .player { display: grid; grid-template-columns: auto minmax(0, max-content); place-content: center; justify-items: center; align-items: center; gap: 8px 40px; padding: 8px 16px; }
+  .player::before, .player::after { display: none; }
+  .rings { grid-row: span 2; }
+  .now { align-self: end; }
+  .dots { align-self: start; }
+}
+/* Wide but short: the player stays in view while the tools scroll. */
+@media (min-width: 900px) and (max-height: 600px) {
+  .player { position: sticky; top: 0; align-self: flex-start; height: 100vh; height: 100dvh; }
+}
+
 /* Effects. Anything that loops ends after two minutes, as the breathing does.
    --bg is not registered: app.mjs reads it for the theme colour as soon as it changes. */
 @property --accent { syntax: '<color>'; inherits: true; initial-value: #E9E6DC; }
