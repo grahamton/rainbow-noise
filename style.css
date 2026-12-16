@@ -148,6 +148,8 @@ dialog p, .field, .fonts { margin: 16px 0 0; }
 .actions button { padding: 0 20px; }
 .primary { background: var(--accent); color: var(--bg); }
 .danger { margin-right: auto; }
+.update { margin-top: 16px; }
+.update button { width: 100%; margin-top: 8px; }
 #font-dialog .actions, #about-dialog .actions { justify-content: flex-start; }
 
 @media (max-width: 899px) {

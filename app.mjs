@@ -372,6 +372,8 @@ function openPresetDialog(existing = null) {
   presetSummary.textContent = summarizeMix(existing ?? values);
   presetNameInput.value = existing ? existing.name : '';
   presetDeleteBtn.hidden = !existing;
+  $('preset-update').hidden = !existing || presetMatchesCurrent(existing);
+  $('preset-current').textContent = `Now: ${summarizeMix()}`;
   presetDialog.returnValue = '';
   presetDialog.showModal();
   presetNameInput.focus();
@@ -391,22 +393,16 @@ presetDialog.addEventListener('close', () => {
     renderPresets();
     updateStatus();
     updateMediaMetadata();
-  } else if (action === 'save') {
+  } else if (action === 'save' || action === 'update') {
     const name = presetNameInput.value.trim().slice(0, 24);
     if (!name) return;
+    const { volume, ...mix } = values;
     if (editingPresetId) {
-      presets = presets.map(p => (p.id === editingPresetId ? { ...p, name } : p));
+      const changes = action === 'update' ? { name, ...mix } : { name };
+      presets = presets.map(p => (p.id === editingPresetId ? { ...p, ...changes } : p));
     } else {
       const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
-      presets.push({
-        id,
-        name,
-        white: values.white,
-        pink: values.pink,
-        brown: values.brown,
-        green: values.green,
-        warmth: values.warmth
-      });
+      presets.push({ id, name, ...mix });
     }
     persistPresets();
     renderPresets();
