@@ -7,8 +7,11 @@ use serde_json::{Value, json};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub const MAX_NAME: usize = 24;
+const READ_TRIES: u32 = 10;
+const READ_WAIT: Duration = Duration::from_millis(100);
 const MIX_KEYS: [&str; 5] = ["white", "pink", "brown", "green", "warmth"];
 
 /// The five values a preset stores. Volume and the timer are never included.
@@ -74,7 +77,7 @@ pub fn default_path() -> Option<PathBuf> {
 /// Reads the settings. The flag is false when the file exists but must not be
 /// overwritten, because it could not be read or set aside.
 pub fn load(path: &Path) -> (Settings, bool) {
-    let bytes = match fs::read(path) {
+    let bytes = match read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return (Settings::default(), true);
@@ -88,11 +91,36 @@ pub fn load(path: &Path) -> (Settings, bool) {
         Ok(value) if value.is_object() => (parse(&value), true),
         _ => {
             // Keep the damaged file so that presets can be recovered by hand.
-            let kept = fs::rename(path, path.with_extension("json.bad"));
+            let kept = fs::rename(path, unused_backup(path));
             eprintln!("settings file is damaged; using defaults");
             (Settings::default(), kept.is_ok())
         }
     }
+}
+
+/// Tries for about a second, because antivirus and backup tools can hold the
+/// file for a moment just as the app starts.
+fn read(path: &Path) -> io::Result<Vec<u8>> {
+    let mut tries = 1;
+    loop {
+        match fs::read(path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound && tries < READ_TRIES => {
+                tries += 1;
+                std::thread::sleep(READ_WAIT);
+            }
+            result => return result,
+        }
+    }
+}
+
+/// `settings.json.bad`, or `.bad2` and so on, so no earlier copy is replaced.
+fn unused_backup(path: &Path) -> PathBuf {
+    let first = path.with_extension("json.bad");
+    let numbered = (2..).map(|n| path.with_extension(format!("json.bad{n}")));
+    std::iter::once(first)
+        .chain(numbered)
+        .find(|backup| !backup.exists())
+        .expect("an unused name")
 }
 
 /// Writes to a temporary file first, so an interruption leaves the old one.
@@ -219,6 +247,41 @@ mod tests {
             assert_eq!(&kept, damaged);
             clean_up(&path);
         }
+    }
+
+    #[test]
+    fn a_second_damaged_file_keeps_the_first_copy() {
+        let path = scratch("damaged-again");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for damaged in ["first", "second", "third"] {
+            fs::write(&path, damaged).unwrap();
+            assert_eq!(load(&path), (Settings::default(), true));
+        }
+        for (extension, kept) in [("bad", "first"), ("bad2", "second"), ("bad3", "third")] {
+            let copy = path.with_extension(format!("json.{extension}"));
+            assert_eq!(fs::read_to_string(copy).unwrap(), kept);
+        }
+        clean_up(&path);
+    }
+
+    #[test]
+    fn a_file_held_for_a_moment_is_still_read() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let path = scratch("held");
+        save(&path, &sample()).unwrap();
+        // Shared with nobody, as a scanner might open it.
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(250));
+            drop(held);
+        });
+        assert_eq!(load(&path), (sample(), true));
+        release.join().unwrap();
+        clean_up(&path);
     }
 
     #[test]

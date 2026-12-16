@@ -110,10 +110,12 @@ impl Player {
 
     /// True if the default output is no longer the one being played to. Call
     /// `pause`, so that the noise never moves to other speakers by itself.
+    /// A failed query is not a change: the next one will tell, and a device
+    /// that has gone also makes `failed` true.
     pub fn default_changed(&self) -> bool {
         self.output
             .as_ref()
-            .is_some_and(|o| default_output_id().as_ref() != Some(&o.device))
+            .is_some_and(|o| moved(default_output_id().as_ref(), &o.device))
     }
 
     /// The selected sleep timer length, zero when off.
@@ -209,6 +211,11 @@ impl Drop for Player {
     fn drop(&mut self) {
         self.release();
     }
+}
+
+/// True only if Windows named a default output, and it is a different one.
+fn moved<T: PartialEq>(default: Option<&T>, playing: &T) -> bool {
+    default.is_some_and(|default| default != playing)
 }
 
 /// The current default device, addressed by its id. cpal's "default device"
@@ -375,6 +382,13 @@ mod tests {
             );
         }
         counters.PagefileUsage
+    }
+
+    #[test]
+    fn a_failed_query_is_not_a_change() {
+        assert!(!moved(None, &1));
+        assert!(!moved(Some(&1), &1));
+        assert!(moved(Some(&2), &1));
     }
 
     /// The id must match the one cpal gives, or the app would think the default
