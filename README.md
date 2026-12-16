@@ -68,7 +68,7 @@ You need Rust 1.100 or later (MSVC) and the Windows SDK. From `native/`:
 cargo run -p rainbow-noise-app
 ```
 
-To build an installer, install [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) once, then run the script. The setup file lands in `native/target/installer/`. It is unsigned, so Windows will warn before running it.
+To build an installer, install [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) once, then run the script. The setup file lands in `native/target/installer/`. It is unsigned, so Windows SmartScreen will warn before running it: choose **More info**, then **Run anyway**.
 
 ```powershell
 cargo install cargo-packager --locked
