@@ -745,8 +745,37 @@ updateTransportUI();
 loadSharedMix();
 loadShortcutTimer();
 
+// A new service worker waits until asked, and the page offers to reload for it.
+function offerUpdate(worker) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Update ready · Reload';
+  button.addEventListener('click', () => {
+    navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+    worker.postMessage({ type: 'skip-waiting' });
+  });
+  $('update-bar').replaceChildren(button);
+}
+
+async function registerServiceWorker() {
+  const registration = await navigator.serviceWorker.register('./sw.js');
+  // With no controller this is the first install, not an update.
+  const check = worker => {
+    if (worker?.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(worker);
+  };
+  check(registration.waiting);
+  registration.addEventListener('updatefound', () => {
+    const worker = registration.installing;
+    worker.addEventListener('statechange', () => check(worker));
+  });
+  // An installed app can stay open for days.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) registration.update().catch(() => {});
+  });
+}
+
 if ('serviceWorker' in navigator && window.isSecureContext) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    registerServiceWorker().catch(() => {});
   });
 }

@@ -177,6 +177,11 @@ dialog p, .field, .fonts { margin: 16px 0 0; }
   .sheet-head h2 { font-size: 1rem; }
 }
 
+/* A new version is waiting. Offered only while stopped, so it never interrupts sleep. */
+.update-bar { display: flex; justify-content: center; }
+.update-bar button { margin: 8px 16px; padding: 0 20px; }
+body:not([data-state="stopped"]) .update-bar { display: none; }
+
 /* Short screens. A phone on its side puts the title and dots beside the rings. */
 @media (max-width: 899px) and (max-height: 600px) {
   .top { min-height: 44px; }

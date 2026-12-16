@@ -1,14 +1,17 @@
-const CACHE = 'rainbow-noise-v12';
+const CACHE = 'rainbow-noise-v13';
 const ASSETS = [
   './',
-  './style.css?v=11',
-  './app.mjs?v=11',
+  './style.css?v=12',
+  './app.mjs?v=12',
   './dsp.mjs',
+  './share.mjs',
   './worklet.mjs',
   './manifest.webmanifest',
   './icon.svg',
   './icon-192.png',
   './icon-512.png',
+  './icon-maskable-192.png',
+  './icon-maskable-512.png',
   './fonts/Figtree.woff2',
   './fonts/AtkinsonHyperlegibleNext.woff2',
   './fonts/OpenDyslexic.woff2'
@@ -18,8 +21,13 @@ self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE)
       .then(cache => cache.addAll(ASSETS))
-      .then(() => self.skipWaiting())
   );
+});
+
+// An update waits here until the page asks for it. Change CACHE with every
+// release, or open apps are not told there is one.
+self.addEventListener('message', event => {
+  if (event.data?.type === 'skip-waiting') self.skipWaiting();
 });
 
 self.addEventListener('activate', event => {
