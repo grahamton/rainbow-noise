@@ -5,10 +5,6 @@ class Generator extends AudioWorkletProcessor {
     super();
     const opts = options.processorOptions || {};
     this.engine = new Noise(sampleRate, opts.seed, opts.controls);
-    this.meterEnabled = Boolean(opts.meterEnabled);
-    this.meterSumSq = 0;
-    this.meterCount = 0;
-    this.meterInterval = Math.max(128, Math.round(sampleRate / 20));
     this.timerTotalFrames = 0;
     this.timerFadeFrames = 0;
     this.timerActive = false;
@@ -18,12 +14,6 @@ class Generator extends AudioWorkletProcessor {
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'controls') {
         this.engine.set(msg.values);
-      } else if (msg.type === 'meter') {
-        this.meterEnabled = Boolean(msg.enabled);
-        if (!this.meterEnabled) {
-          this.meterSumSq = 0;
-          this.meterCount = 0;
-        }
       } else if (msg.type === 'timer') {
         if (Number.isFinite(msg.remainingSec) && msg.remainingSec > 0) {
           this.timerTotalFrames = Math.max(1, Math.round(msg.remainingSec * sampleRate));
@@ -58,19 +48,6 @@ class Generator extends AudioWorkletProcessor {
       if (this.timerTotalFrames <= 0) {
         this.timerActive = false;
         this.port.postMessage({ type: 'timer-ended' });
-      }
-    }
-
-    if (this.meterEnabled) {
-      for (let i = 0; i < out.length; i++) {
-        this.meterSumSq += out[i] * out[i];
-      }
-      this.meterCount += out.length;
-      if (this.meterCount >= this.meterInterval) {
-        const rms = Math.sqrt(this.meterSumSq / this.meterCount);
-        this.port.postMessage({ type: 'meter', rms });
-        this.meterSumSq = 0;
-        this.meterCount = 0;
       }
     }
 

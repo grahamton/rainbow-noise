@@ -30,9 +30,9 @@ Blend them, add **Warmth** for low-end body, set a **sleep timer** (15 to 90 min
 
 ## Web app
 
-![The web app: a vintage instrument panel with a VU meter, rotary knobs and four faders](docs/images/web.png)
+![The web app](docs/images/web.png)
 
-A vintage enamel instrument panel with a day and a night face. Install it from the browser and it works offline, including in Airplane Mode.
+One dark look, tinted by the loudest noise colour, with a choice of Figtree, OpenDyslexic, Atkinson Hyperlegible or your system font. Install it from the browser and it works offline, including in Airplane Mode.
 
 ## Windows app
 

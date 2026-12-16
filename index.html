@@ -3,306 +3,148 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" id="theme-color" content="#dfd8c6">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" id="theme-color" content="#101113">
   <script>
   try {
-    const saved = localStorage.getItem('rainbow-noise-scheme');
-    if (saved === 'light' || saved === 'dark') {
-      document.querySelector('meta[name="color-scheme"]').content = saved;
-    }
-    const isDark = saved === 'dark' || (saved !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    document.querySelector('#theme-color').content = isDark ? '#1a1815' : '#dfd8c6';
+    const font = localStorage.getItem('rainbow-noise-font');
+    if (font) document.documentElement.dataset.font = font;
   } catch {}
   </script>
   <title>Rainbow Noise — A sound machine for the (un)sleepy and (un)focused</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=9">
+  <link rel="stylesheet" href="./style.css?v=10">
 </head>
-<body>
-  <main class="chassis">
-    <header class="nameplate">
-      <div class="nameplate-top">
-        <div class="title-block">
-          <h1>Rainbow Noise</h1>
-          <p class="nameplate-subtitle">A sound machine for the (un)sleepy and (un)focused</p>
-        </div>
-        <button type="button" id="open-about" class="about-button" aria-haspopup="dialog">About</button>
-      </div>
-      <div class="rainbow-inlay" aria-hidden="true">
-        <span class="band-white"></span>
-        <span class="band-pink"></span>
-        <span class="band-brown"></span>
-        <span class="band-green"></span>
-      </div>
-    </header>
+<body data-color="white" data-state="stopped">
+  <header class="top">
+    <h1>Rainbow Noise</h1>
+    <div class="pills" role="group" aria-label="Play one colour">
+      <button type="button" class="pill" data-solo="white" aria-pressed="true"><span class="dot"></span>White</button>
+      <button type="button" class="pill" data-solo="pink" aria-pressed="false"><span class="dot"></span>Pink</button>
+      <button type="button" class="pill" data-solo="brown" aria-pressed="false"><span class="dot"></span>Brown</button>
+      <button type="button" class="pill" data-solo="green" aria-pressed="false"><span class="dot"></span>Green</button>
+    </div>
+    <div class="top-actions">
+      <button type="button" class="link" id="open-font" aria-haspopup="dialog">Font</button>
+      <button type="button" class="link" id="open-about" aria-haspopup="dialog">About</button>
+    </div>
+  </header>
 
-    <div class="instrument-rack panel-bay">
-      <span class="screw screw-tl" aria-hidden="true"></span>
-      <span class="screw screw-tr" aria-hidden="true"></span>
-      <span class="screw screw-bl" aria-hidden="true"></span>
-      <span class="screw screw-br" aria-hidden="true"></span>
-      <section class="vu-housing" aria-label="Output meter">
-        <div class="vu-bezel">
-          <svg class="vu-svg" viewBox="0 0 280 175" aria-hidden="true">
-            <path class="vu-guide" d="M 65.39 113.61 A 83 83 0 0 1 214.61 113.61 M 86.07 123.70 A 60 60 0 0 1 193.93 123.70"/>
-            <g fill="none" stroke="var(--vu-ink)">
-              <path d="M 44.73 103.53 A 106 106 0 0 1 196.17 60.11" stroke-width="2"/>
-              <path d="M 196.17 60.11 A 106 106 0 0 1 235.27 103.53" stroke="var(--accent-red)" stroke-width="3"/>
-              <path d="M 44.73 103.53 L 53.72 107.92 M 69.07 71.23 L 75.76 78.66 M 107.24 49.19 L 110.33 58.7 M 147.39 44.26 L 146.7 54.23 M 196.17 60.11 L 190.87 68.59 M 235.27 103.53 L 226.28 107.92" stroke-width="1.5"/>
-            </g>
-            <g class="vu-minor-ticks" fill="none" stroke-width=".65">
-              <path stroke="var(--vu-ink)" d="
-                M 48.20 97.00 L 52.53 99.50
-                M 52.12 90.73 L 56.27 93.52
-                M 56.47 84.74 L 60.41 87.82
-                M 61.23 79.07 L 64.94 82.42
-                M 77.69 64.24 L 80.63 68.29
-                M 83.83 60.11 L 86.48 64.35
-                M 90.24 56.41 L 92.58 60.82
-                M 96.89 53.16 L 98.92 57.73
-                M 117.96 46.32 L 119.00 51.21
-                M 125.25 45.03 L 125.94 49.98
-                M 132.61 44.26 L 132.95 49.25
-                M 140.00 44.00 L 140.00 49.00
-                M 154.75 45.03 L 154.06 49.98
-                M 162.04 46.32 L 161.00 51.21
-                M 169.22 48.11 L 167.84 52.91
-                M 176.25 50.39 L 174.54 55.09
-                M 183.11 53.16 L 181.08 57.73
-                M 189.76 56.41 L 187.42 60.82
-              "/>
-              <path stroke="var(--accent-red)" d="
-                M 202.31 64.24 L 199.37 68.29
-                M 208.14 68.80 L 204.92 72.63
-                M 213.63 73.75 L 210.16 77.35
-                M 218.77 79.07 L 215.06 82.42
-                M 223.53 84.74 L 219.59 87.82
-                M 227.88 90.73 L 223.73 93.52
-                M 231.80 97.00 L 227.47 99.50
-              "/>
-            </g>
-            <g class="vu-labels" fill="var(--vu-ink)" font-size="10" text-anchor="middle" dominant-baseline="central">
-              <text x="29.45" y="96.08">−30</text>
-              <text x="57.7" y="58.59">−20</text>
-              <text x="101.99" y="33.02">−10</text>
-              <text x="148.58" y="27.3">−5</text>
-              <text x="205.18" y="45.69">0</text>
-              <text x="250.55" y="96.08" fill="var(--accent-red)">+3</text>
-              <text x="140" y="104" font-size="11" font-weight="700" letter-spacing="2">VU</text>
-            </g>
-            <g id="vu-needle" class="vu-needle">
-              <line x1="140" y1="150" x2="140" y2="40" stroke="var(--accent-red)" stroke-width="2.2" stroke-linecap="round"/>
-            </g>
-            <circle cx="140" cy="150" r="10" fill="var(--vu-cap)" stroke="var(--vu-ink)" stroke-width="1.5"/>
-            <circle cx="140" cy="150" r="4" fill="var(--vu-screw)"/>
-          </svg>
-          <span class="vu-caption" title="0 VU corresponds to −12 dBFS RMS">OUTPUT LEVEL · RELATIVE dB</span>
+  <main>
+    <section class="player" aria-label="Player">
+      <div class="rings">
+        <div class="ring">
+          <button type="button" id="play" aria-label="Start">
+            <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>
+            <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="now">
+        <p class="title" id="title">White noise</p>
+        <p class="status" id="status">Ready</p>
+        <p class="visually-hidden" role="status" id="announce"></p>
+      </div>
+      <div class="dots" role="group" aria-label="Play one colour">
+        <button type="button" data-solo="white" aria-label="White noise" aria-pressed="true"><span class="dot"></span></button>
+        <button type="button" data-solo="pink" aria-label="Pink noise" aria-pressed="false"><span class="dot"></span></button>
+        <button type="button" data-solo="brown" aria-label="Brown noise" aria-pressed="false"><span class="dot"></span></button>
+        <button type="button" data-solo="green" aria-label="Green noise" aria-pressed="false"><span class="dot"></span></button>
+      </div>
+    </section>
+
+    <div class="tools">
+      <section class="sheet" id="sheet-mix" popover aria-labelledby="mix-heading">
+        <div class="sheet-head">
+          <h2 id="mix-heading">Mix</h2>
+          <button type="button" class="close" popovertarget="sheet-mix" popovertargetaction="hide" aria-label="Close">&#x2715;</button>
+        </div>
+        <div class="rows">
+          <label class="row"><span>White</span><input type="range" id="white" min="0" max="100"><output for="white"></output></label>
+          <label class="row"><span>Pink</span><input type="range" id="pink" min="0" max="100"><output for="pink"></output></label>
+          <label class="row"><span>Brown</span><input type="range" id="brown" min="0" max="100"><output for="brown"></output></label>
+          <label class="row"><span>Green</span><input type="range" id="green" min="0" max="100"><output for="green"></output></label>
+          <label class="row"><span>Warmth</span><input type="range" id="warmth" min="0" max="100"><output for="warmth"></output></label>
+          <label class="row"><span>Volume</span><input type="range" id="volume" min="0" max="100"><output for="volume"></output></label>
         </div>
       </section>
-      <div class="transport-cluster">
-        <div class="switch-row">
-          <button type="button" id="night-toggle" class="toggle-switch" aria-pressed="false" aria-label="Night Night dimmer">
-            <span class="toggle-label">NIGHT NIGHT</span>
-            <span class="toggle-controls" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-                <circle cx="12" cy="12" r="4.5"/>
-                <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
-              </svg>
-              <span class="toggle-well"><span class="toggle-bat"></span></span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
-                <path d="M20.8 15.5A9 9 0 0 1 9 3.2 9 9 0 1 0 20.8 15.5Z"/>
-              </svg>
-            </span>
-          </button>
-          <button type="button" id="play" class="power-btn" aria-pressed="false">
-            <span id="pilot-lamp" class="pilot-lamp" data-state="stopped" aria-hidden="true"></span>
-            <span class="power-label">
-              <span class="power-cap">POWER</span>
-              <span class="power-state" id="play-label">START</span>
-            </span>
-          </button>
-        </div>
-        <div class="transport-status">
-          <span role="status" id="status">STANDBY</span>
-          <span id="timer-readout" class="nixie-readout" aria-live="off" aria-label="Sleep timer remaining">--:--</span>
-        </div>
-      </div>
-      <section class="panel-bay rotary-bay" aria-label="Output, tone and timer">
-        <div class="rotary-bank">
-          <div class="rotary-unit">
-            <label class="rotary-label" for="volume">VOLUME</label>
-            <div class="rotary" data-rotary="volume" style="--angle: -40.5deg">
-              <div class="rotary-ticks" aria-hidden="true"></div>
-              <div class="rotary-dial" aria-hidden="true">
-                <span class="rotary-pointer"></span>
-              </div>
-              <input type="range" class="rotary-input" id="volume" min="0" max="100" value="35">
-            </div>
-            <output class="rotary-readout" id="volumeValue" for="volume">35%</output>
-          </div>
 
-          <div class="rotary-unit">
-            <label class="rotary-label" for="warmth">WARMTH</label>
-            <div class="rotary" data-rotary="warmth" style="--angle: -135deg">
-              <div class="rotary-ticks" aria-hidden="true"></div>
-              <div class="rotary-dial" aria-hidden="true">
-                <span class="rotary-pointer"></span>
-              </div>
-              <input type="range" class="rotary-input" id="warmth" min="0" max="100" value="0">
-            </div>
-            <output class="rotary-readout" id="warmthValue" for="warmth">0%</output>
-          </div>
+      <section class="sheet" id="sheet-timer" popover aria-labelledby="timer-heading">
+        <div class="sheet-head">
+          <h2 id="timer-heading">Sleep timer</h2>
+          <span class="countdown" id="timer-readout">--:--</span>
+          <button type="button" class="close" popovertarget="sheet-timer" popovertargetaction="hide" aria-label="Close">&#x2715;</button>
+        </div>
+        <div class="segments" role="group" aria-label="Timer length">
+          <button type="button" data-timer-step="0" aria-pressed="true">Off</button>
+          <button type="button" data-timer-step="1" aria-pressed="false">15 min</button>
+          <button type="button" data-timer-step="2" aria-pressed="false">30 min</button>
+          <button type="button" data-timer-step="3" aria-pressed="false">60 min</button>
+          <button type="button" data-timer-step="4" aria-pressed="false">90 min</button>
+        </div>
+        <p class="note">Fades out over the last 30 seconds.</p>
+      </section>
 
-          <div class="rotary-unit timer-unit">
-            <div class="timer-labels">
-              <label class="rotary-label" for="timer">SLEEP TIMER</label>
-              <output class="rotary-readout" id="timerValue" for="timer">OFF</output>
-            </div>
-            <div class="rotary rotary-stepped" data-rotary="timer" style="--angle: -115deg">
-              <div class="rotary-dial" aria-hidden="true">
-                <span class="rotary-pointer"></span>
-              </div>
-              <input type="range" class="rotary-input" id="timer" min="0" max="4" step="1" value="0">
-              <div class="timer-detents" role="group" aria-label="Timer presets">
-                <button type="button" data-timer-step="0" aria-pressed="true">OFF</button>
-                <button type="button" data-timer-step="1" aria-pressed="false">15</button>
-                <button type="button" data-timer-step="2" aria-pressed="false">30</button>
-                <button type="button" data-timer-step="3" aria-pressed="false">60</button>
-                <button type="button" data-timer-step="4" aria-pressed="false">90</button>
-              </div>
-            </div>
-          </div>
+      <section class="sheet" id="sheet-presets" popover aria-labelledby="presets-heading">
+        <div class="sheet-head">
+          <h2 id="presets-heading">Presets</h2>
+          <button type="button" class="close" popovertarget="sheet-presets" popovertargetaction="hide" aria-label="Close">&#x2715;</button>
+        </div>
+        <div class="presets">
+          <div id="preset-list" class="preset-list"></div>
+          <button type="button" id="save-preset" class="save">+ Save mix</button>
         </div>
       </section>
     </div>
-
-    <div class="mix-rack">
-      <section class="panel-bay mixer-bay" aria-labelledby="mixer-heading">
-        <span class="screw screw-tl" aria-hidden="true"></span>
-        <span class="screw screw-tr" aria-hidden="true"></span>
-        <div class="bay-header">
-          <h2 id="mixer-heading">SPECTRUM MIXER</h2>
-        </div>
-        <div class="fader-bank">
-          <div class="channel" data-channel="white">
-            <div class="channel-head">
-              <span class="pip pip-white" aria-hidden="true"></span>
-              <span class="ch-code">WHT</span>
-              <label class="ch-name" for="fader-white">White</label>
-            </div>
-            <div class="fader-slot">
-              <div class="fader-scale" aria-hidden="true">
-                <span></span><span></span><span></span><span></span><span></span>
-              </div>
-              <input type="range" class="fader" id="fader-white" data-control="white" min="0" max="100" value="100" aria-label="White noise level">
-            </div>
-            <output class="ch-readout" id="whiteValue" for="fader-white">100%</output>
-            <button type="button" class="solo-btn" data-color="white" aria-pressed="true">SOLO</button>
-          </div>
-
-          <div class="channel" data-channel="pink">
-            <div class="channel-head">
-              <span class="pip pip-pink" aria-hidden="true"></span>
-              <span class="ch-code">PNK</span>
-              <label class="ch-name" for="fader-pink">Pink</label>
-            </div>
-            <div class="fader-slot">
-              <div class="fader-scale" aria-hidden="true">
-                <span></span><span></span><span></span><span></span><span></span>
-              </div>
-              <input type="range" class="fader" id="fader-pink" data-control="pink" min="0" max="100" value="0" aria-label="Pink noise level">
-            </div>
-            <output class="ch-readout" id="pinkValue" for="fader-pink">0%</output>
-            <button type="button" class="solo-btn" data-color="pink" aria-pressed="false">SOLO</button>
-          </div>
-
-          <div class="channel" data-channel="brown">
-            <div class="channel-head">
-              <span class="pip pip-brown" aria-hidden="true"></span>
-              <span class="ch-code">BRN</span>
-              <label class="ch-name" for="fader-brown">Brown</label>
-            </div>
-            <div class="fader-slot">
-              <div class="fader-scale" aria-hidden="true">
-                <span></span><span></span><span></span><span></span><span></span>
-              </div>
-              <input type="range" class="fader" id="fader-brown" data-control="brown" min="0" max="100" value="0" aria-label="Brown noise level">
-            </div>
-            <output class="ch-readout" id="brownValue" for="fader-brown">0%</output>
-            <button type="button" class="solo-btn" data-color="brown" aria-pressed="false">SOLO</button>
-          </div>
-
-          <div class="channel" data-channel="green">
-            <div class="channel-head">
-              <span class="pip pip-green" aria-hidden="true"></span>
-              <span class="ch-code">GRN</span>
-              <label class="ch-name" for="fader-green">Green</label>
-            </div>
-            <div class="fader-slot">
-              <div class="fader-scale" aria-hidden="true">
-                <span></span><span></span><span></span><span></span><span></span>
-              </div>
-              <input type="range" class="fader" id="fader-green" data-control="green" min="0" max="100" value="0" aria-label="Green noise level">
-            </div>
-            <output class="ch-readout" id="greenValue" for="fader-green">0%</output>
-            <button type="button" class="solo-btn" data-color="green" aria-pressed="false">SOLO</button>
-          </div>
-        </div>
-      </section>
-
-      <section class="panel-bay memory-bay" aria-labelledby="memory-heading">
-        <span class="screw screw-tl" aria-hidden="true"></span>
-        <span class="screw screw-tr" aria-hidden="true"></span>
-        <div class="bay-header memory-header">
-          <div>
-            <h2 id="memory-heading">PRESET MEMORY</h2>
-          </div>
-          <button type="button" id="save-preset" class="save-btn">+ SAVE</button>
-        </div>
-        <div id="preset-list" class="preset-list"></div>
-      </section>
-    </div>
-
-    <footer class="panel-footer">
-      <span>Route speaker or Bluetooth in device audio settings.</span>
-      <div class="footer-links">
-        <a href="https://rainbowfetch.com" rel="noopener">rainbowfetch.com</a>
-        <a href="mailto:graham@rainbowfetch.com">graham@rainbowfetch.com</a>
-      </div>
-    </footer>
   </main>
 
-  <dialog id="about-dialog" aria-labelledby="about-dialog-title">
-    <h2 id="about-dialog-title">About Rainbow Noise</h2>
-    <p>I got tired of hearing the same loop while trying to fall asleep. The eight-hour tracks I found often sounded thin on my phone, too. So I built Rainbow Noise to make its own sound as it plays. I’d love to turn it into a box you can plug in someday. For now, I use it to focus or sleep. Hope you enjoy it too.</p>
-    <form method="dialog" class="dialog-actions">
-      <div class="dialog-right">
-        <button type="submit" class="btn-secondary" autofocus>Close</button>
-      </div>
+  <nav class="tabs" aria-label="Controls">
+    <button type="button" popovertarget="sheet-mix"><span>Mix</span><small id="tab-mix"></small></button>
+    <button type="button" popovertarget="sheet-timer"><span>Timer</span><small id="tab-timer"></small></button>
+    <button type="button" popovertarget="sheet-presets"><span>Presets</span><small id="tab-presets"></small></button>
+  </nav>
+
+  <dialog id="font-dialog" aria-labelledby="font-title">
+    <h2 id="font-title">Font</h2>
+    <form method="dialog">
+      <fieldset class="fonts">
+        <legend class="visually-hidden">Font</legend>
+        <label style="font-family: Figtree, system-ui"><input type="radio" name="font" value="figtree"> Figtree</label>
+        <label style="font-family: OpenDyslexic, system-ui"><input type="radio" name="font" value="opendyslexic"> OpenDyslexic</label>
+        <label style="font-family: 'Atkinson Hyperlegible Next', system-ui"><input type="radio" name="font" value="atkinson"> Atkinson Hyperlegible</label>
+        <label style="font-family: system-ui"><input type="radio" name="font" value="system"> System</label>
+      </fieldset>
+      <div class="actions"><button type="submit" class="primary">Done</button></div>
     </form>
+  </dialog>
+
+  <dialog id="about-dialog" aria-labelledby="about-title">
+    <h2 id="about-title">About Rainbow Noise</h2>
+    <p>I got tired of hearing the same loop while trying to fall asleep. The eight-hour tracks I found often sounded thin on my phone, too. So I built Rainbow Noise to make its own sound as it plays. I’d love to turn it into a box you can plug in someday. For now, I use it to focus or sleep. Hope you enjoy it too.</p>
+    <p class="note">To use a speaker or Bluetooth, choose it in your device’s audio settings.</p>
+    <p class="note"><a href="https://rainbowfetch.com" rel="noopener">rainbowfetch.com</a> · <a href="mailto:graham@rainbowfetch.com">graham@rainbowfetch.com</a></p>
+    <p class="note">Fonts, under the SIL Open Font License: <a href="./fonts/OFL-Figtree.txt">Figtree</a>, <a href="./fonts/OFL-OpenDyslexic.txt">OpenDyslexic</a>, <a href="./fonts/OFL-AtkinsonHyperlegibleNext.txt">Atkinson Hyperlegible Next</a>.</p>
+    <form method="dialog" class="actions"><button type="submit" class="secondary" autofocus>Close</button></form>
   </dialog>
 
   <dialog id="preset-dialog" closedby="any" aria-labelledby="preset-dialog-title">
-    <h1 id="preset-dialog-title">Save Preset</h1>
+    <h2 id="preset-dialog-title">Save preset</h2>
     <form method="dialog" id="preset-form">
-      <p id="preset-summary" class="preset-summary"></p>
-      <label class="dialog-field">
-        <span>Preset Name</span>
+      <p id="preset-summary" class="note"></p>
+      <label class="field">
+        <span>Name</span>
         <input type="text" id="preset-name" maxlength="24" required autocomplete="off" placeholder="e.g. Deep Rain" autofocus>
       </label>
-      <div class="dialog-actions">
-        <button type="submit" id="preset-delete" value="delete" class="btn-danger" formnovalidate hidden>Delete</button>
-        <div class="dialog-right">
-          <button type="submit" value="cancel" class="btn-secondary" formnovalidate>Cancel</button>
-          <button type="submit" value="save" class="btn-primary">Save</button>
-        </div>
+      <div class="actions">
+        <button type="submit" value="save" class="primary">Save</button>
+        <button type="submit" value="cancel" class="secondary" formnovalidate>Cancel</button>
+        <button type="submit" id="preset-delete" value="delete" class="secondary danger" formnovalidate hidden>Delete</button>
       </div>
     </form>
   </dialog>
 
-  <script type="module" src="./app.mjs?v=9"></script>
+  <script type="module" src="./app.mjs?v=10"></script>
 </body>
 </html>

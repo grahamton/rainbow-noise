@@ -4,9 +4,9 @@
 
 Rainbow Noise is a zero-build static Web Audio PWA designed for deployment on Cloudflare Workers Static Assets. The web app's source, PWA, and configuration files live at the repository root; the native Windows app lives in `native/` (see below).
 
-- `index.html` and `style.css` define the vintage enamel instrument panel layout, day/night color-scheme tokens, vertical faders, rotary controls, VU meter SVG, and native preset `<dialog>`.
-- `app.mjs` handles UI controls, `localStorage` persistence, custom presets, Sleep Timer readout, VU animation, silent WAV keepalive, `MediaSession` integration, Service Worker registration, and Play/Stop/Resume transport.
-- `worklet.mjs` registers the `rainbow-noise` AudioWorklet processor, runs audio-thread Sleep Timer fade-outs, reports visibility-gated RMS meter levels, and passes controls and output buffers to `dsp.mjs`.
+- `index.html` and `style.css` define the one dark look shared with the Windows app, tinted by the loudest noise colour: the player, the Mix, Timer and Presets sheets (always open on wide screens), and the font, About and preset dialogs. `fonts/` holds the three bundled fonts and their licences.
+- `app.mjs` handles UI controls, `localStorage` persistence, custom presets, Sleep Timer readout, font choice, silent WAV keepalive, `MediaSession` integration, Service Worker registration, and Play/Stop/Resume transport.
+- `worklet.mjs` registers the `rainbow-noise` AudioWorklet processor, runs audio-thread Sleep Timer fade-outs, and passes controls and output buffers to `dsp.mjs`.
 - `dsp.mjs` generates deterministic seeded mono audio (White, Pink, Brown, Green, Warmth, perceptual Volume) with zero browser API dependencies, serving as the reference for the Rust port in `native/noise-dsp`.
 - `test.mjs` exercises `dsp.mjs` directly in Node.
 - `manifest.webmanifest`, `sw.js`, `icon.svg`, `icon-192.png`, and `icon-512.png` provide offline-first PWA support.
@@ -34,7 +34,7 @@ Use native `.mjs` modules, two-space JavaScript indentation, camelCase for varia
 
 ## Testing Guidelines
 
-Add DSP regression checks to `test.mjs` with fixed seeds. The suite checks spectral shape, cross-color RMS balance, Warmth boost, perceptual volume taper, exact zero silence, startup-control snap, finite and bounded samples, deterministic 48 kHz golden output, and equivalence between continuous and 128-frame renders at 44.1, 48, and 96 kHz. For UI or transport changes, manually verify playback, solo buttons, faders, rotary knobs, Night dimmer, sleep timer, custom presets, and stopping in the browser. For mobile background playback or Bluetooth routing, follow the Pixel checks in `docs/testing.md` and record the browser, OS, and output device.
+Add DSP regression checks to `test.mjs` with fixed seeds. The suite checks spectral shape, cross-color RMS balance, Warmth boost, perceptual volume taper, exact zero silence, startup-control snap, finite and bounded samples, deterministic 48 kHz golden output, and equivalence between continuous and 128-frame renders at 44.1, 48, and 96 kHz. For UI or transport changes, manually verify playback, solo buttons, sliders, the sheets on a narrow window, the font choice, sleep timer, custom presets, and stopping in the browser. For mobile background playback or Bluetooth routing, follow the Pixel checks in `docs/testing.md` and record the browser, OS, and output device.
 
 ## Commit & Pull Request Guidelines
 

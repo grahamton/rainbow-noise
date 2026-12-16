@@ -1,15 +1,18 @@
-const CACHE = 'rainbow-noise-v10';
+const CACHE = 'rainbow-noise-v11';
 const ASSETS = [
   './',
   './index.html',
-  './style.css?v=9',
-  './app.mjs?v=9',
+  './style.css?v=10',
+  './app.mjs?v=10',
   './dsp.mjs',
   './worklet.mjs',
   './manifest.webmanifest',
   './icon.svg',
   './icon-192.png',
-  './icon-512.png'
+  './icon-512.png',
+  './fonts/Figtree.ttf',
+  './fonts/AtkinsonHyperlegibleNext.ttf',
+  './fonts/OpenDyslexic.otf'
 ];
 
 self.addEventListener('install', event => {

@@ -8,12 +8,8 @@ const FADE_SECONDS = 30;
 const FADE_IN_SECONDS = 5;
 const STATE_KEY = 'rainbow-noise-state-v1';
 const PRESETS_KEY = 'rainbow-noise-presets-v1';
-const SCHEME_KEY = 'rainbow-noise-scheme';
-const TIMER_SWEEP = 115;
-// Relative RMS level mapped to the six printed ticks on the meter.
-const VU_REFERENCE_DBFS = -12;
-const VU_SCALE = [[-30, -64], [-20, -42], [-10, -18], [-5, 4], [0, 32], [3, 64]];
-const VU_REST = VU_SCALE[0][1];
+const FONT_KEY = 'rainbow-noise-font';
+const FONTS = ['figtree', 'opendyslexic', 'atkinson', 'system'];
 
 const values = loadSavedState();
 let presets = loadPresets();
@@ -26,13 +22,11 @@ let context = null;
 let source = null;
 let gain = null;
 let busy = false;
+let timerDone = false;
+let failure = '';
 let resumeRequired = false;
 let keepaliveUrl = null;
 let keepaliveAudio = null;
-
-let vuTargetDeg = VU_REST;
-let vuCurrentDeg = VU_REST;
-let vuRafId = 0;
 
 function clamp01(n, fallback) {
   return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : fallback;
@@ -85,208 +79,120 @@ function persistPresets() {
   } catch {}
 }
 
-// Night dimmer toggle following Modern Web Guidance two-state override pattern.
-const schemeMeta = document.querySelector('meta[name="color-scheme"]');
-const themeColorMeta = $('theme-color');
-const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
-
-function getStoredScheme() {
-  try {
-    const v = localStorage.getItem(SCHEME_KEY);
-    return v === 'light' || v === 'dark' ? v : null;
-  } catch {
-    return null;
-  }
+// The loudest colour, the first of them in a tie. It tints the page.
+function strongest() {
+  return COLORS.reduce((best, k) => (values[k] > values[best] ? k : best), COLORS[0]);
 }
 
-function getEffectiveScheme() {
-  return getStoredScheme() ?? (darkMedia.matches ? 'dark' : 'light');
+function capitalise(word) {
+  return word[0].toUpperCase() + word.slice(1);
 }
 
-function syncSchemeUI() {
-  const stored = getStoredScheme();
-  schemeMeta.content = stored ?? 'light dark';
-  const isDark = getEffectiveScheme() === 'dark';
-  if (themeColorMeta) {
-    themeColorMeta.content = isDark ? '#1a1815' : '#dfd8c6';
-  }
-  const btn = $('night-toggle');
-  btn.setAttribute('aria-pressed', String(isDark));
+function mediaTitle() {
+  const preset = presets.find(presetMatchesCurrent);
+  if (preset) return preset.name;
+  const color = strongest();
+  return values[color] > 0 ? `${capitalise(color)} Blend` : 'Silence';
 }
 
-$('night-toggle').addEventListener('click', () => {
-  const current = getEffectiveScheme();
-  const target = current === 'dark' ? 'light' : 'dark';
-  const system = darkMedia.matches ? 'dark' : 'light';
-  try {
-    if (target === system) {
-      localStorage.removeItem(SCHEME_KEY);
-    } else {
-      localStorage.setItem(SCHEME_KEY, target);
-    }
-  } catch {}
-  syncSchemeUI();
-});
-
-darkMedia.addEventListener('change', syncSchemeUI);
-window.addEventListener('storage', e => {
-  if (e.key === SCHEME_KEY) syncSchemeUI();
-});
-syncSchemeUI();
-
-// Controls synchronization (faders, solo buttons, rotary knobs).
-function formatTimerLabel(step) {
-  const mins = TIMER_MINUTES[step] ?? 0;
-  return mins === 0 ? 'OFF' : `${mins}m`;
-}
-
-function syncSliderCSS(input) {
-  input.style.setProperty('--attr-min', input.min || '0');
-  input.style.setProperty('--attr-max', input.max || '100');
-  input.style.setProperty('--control-value', input.value);
+// As the Windows app names it: a preset, a colour on its own, or the blend.
+function screenTitle() {
+  const audible = COLORS.filter(k => Math.round(values[k] * 100) > 0);
+  if (!presets.some(presetMatchesCurrent) && audible.length === 1) return `${capitalise(audible[0])} noise`;
+  return mediaTitle();
 }
 
 function updateControlsUI() {
-  for (const color of COLORS) {
-    const input = $(`fader-${color}`);
-    const pct = Math.round(values[color] * 100);
-    input.value = String(pct);
-    input.setAttribute('aria-valuetext', `${pct}%`);
-    syncSliderCSS(input);
-    $(`${color}Value`).textContent = `${pct}%`;
-  }
-
-  for (const button of document.querySelectorAll('[data-color]')) {
-    const solo = COLORS.every(k => Math.round(values[k] * 100) === (k === button.dataset.color ? 100 : 0));
-    button.setAttribute('aria-pressed', String(solo));
-  }
-
-  for (const key of ['volume', 'warmth']) {
+  for (const key of [...COLORS, 'warmth', 'volume']) {
     const input = $(key);
     const pct = Math.round(values[key] * 100);
     input.value = String(pct);
+    input.style.setProperty('--fill', `${pct}%`);
     input.setAttribute('aria-valuetext', `${pct}%`);
-    $(`${key}Value`).textContent = `${pct}%`;
-    const wrap = input.closest('.rotary');
-    if (wrap) {
-      const deg = -135 + (pct / 100) * 270;
-      wrap.style.setProperty('--angle', `${deg.toFixed(1)}deg`);
-    }
+    input.nextElementSibling.textContent = `${pct}%`;
   }
 
-  const timerInput = $('timer');
-  timerInput.value = String(timerStep);
-  const mins = TIMER_MINUTES[timerStep] ?? 0;
-  timerInput.setAttribute('aria-valuetext', mins === 0 ? 'Off' : `${mins} minutes`);
-  $('timerValue').textContent = formatTimerLabel(timerStep);
-  const timerWrap = timerInput.closest('.rotary');
-  if (timerWrap) {
-    const deg = -TIMER_SWEEP + (timerStep / (TIMER_MINUTES.length - 1)) * TIMER_SWEEP * 2;
-    timerWrap.style.setProperty('--angle', `${deg.toFixed(1)}deg`);
+  for (const button of document.querySelectorAll('[data-solo]')) {
+    const solo = COLORS.every(k => Math.round(values[k] * 100) === (k === button.dataset.solo ? 100 : 0));
+    button.setAttribute('aria-pressed', String(solo));
   }
-  for (const btn of document.querySelectorAll('[data-timer-step]')) {
-    btn.setAttribute('aria-pressed', String(Number(btn.dataset.timerStep) === timerStep));
+  for (const button of document.querySelectorAll('[data-timer-step]')) {
+    button.setAttribute('aria-pressed', String(Number(button.dataset.timerStep) === timerStep));
   }
+
+  document.body.dataset.color = strongest();
+  $('theme-color').content = getComputedStyle(document.body).getPropertyValue('--bg').trim();
+  $('tab-mix').textContent = `Warmth ${Math.round(values.warmth * 100)}%`;
+  $('tab-timer').textContent = timerStep === 0 ? 'Off' : `${TIMER_MINUTES[timerStep]} min`;
 
   renderPresets();
+  updateStatus();
   persistState();
   source?.port.postMessage({ type: 'controls', values });
   updateMediaMetadata();
 }
 
-for (const color of COLORS) {
-  const input = $(`fader-${color}`);
-  input.addEventListener('input', () => {
-    values[color] = Number(input.value) / 100;
+for (const key of [...COLORS, 'warmth', 'volume']) {
+  $(key).addEventListener('input', event => {
+    values[key] = Number(event.target.value) / 100;
     updateControlsUI();
   });
 }
 
-for (const button of document.querySelectorAll('[data-color]')) {
+for (const button of document.querySelectorAll('[data-solo]')) {
   button.addEventListener('click', () => {
     for (const k of COLORS) {
-      values[k] = k === button.dataset.color ? 1 : 0;
+      values[k] = k === button.dataset.solo ? 1 : 0;
     }
     updateControlsUI();
   });
 }
 
-// Rotary drag + wheel + keyboard bindings.
-function bindRotary(id, onStepChange) {
-  const input = $(id);
-  const wrap = input.closest('.rotary');
-  const min = Number(input.min || 0);
-  const max = Number(input.max || 100);
-  const isStepped = id === 'timer';
-
-  input.addEventListener('input', () => {
-    onStepChange(Number(input.value));
+for (const button of document.querySelectorAll('[data-timer-step]')) {
+  button.addEventListener('click', () => {
+    timerDone = false;
+    setTimerStep(Number(button.dataset.timerStep));
   });
-
-  let startY = 0;
-  let startVal = 0;
-  let dragging = false;
-
-  wrap.addEventListener('pointerdown', e => {
-    if (e.target.closest('button')) return;
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    dragging = true;
-    startY = e.clientY;
-    startVal = Number(input.value);
-    wrap.setPointerCapture(e.pointerId);
-    input.focus({ preventScroll: true });
-    e.preventDefault();
-  });
-
-  wrap.addEventListener('pointermove', e => {
-    if (!dragging) return;
-    const dy = startY - e.clientY;
-    const span = max - min;
-    const pixelsForFullSweep = isStepped ? 110 : 140;
-    const raw = startVal + (dy / pixelsForFullSweep) * span;
-    const next = Math.max(min, Math.min(max, Math.round(raw)));
-    if (next !== Number(input.value)) {
-      input.value = String(next);
-      onStepChange(next);
-    }
-  });
-
-  const endDrag = () => {
-    dragging = false;
-  };
-  wrap.addEventListener('pointerup', endDrag);
-  wrap.addEventListener('pointercancel', endDrag);
-
-  wrap.addEventListener('wheel', e => {
-    e.preventDefault();
-    const delta = e.deltaY < 0 ? 1 : -1;
-    const step = isStepped ? 1 : 3;
-    const next = Math.max(min, Math.min(max, Number(input.value) + delta * step));
-    if (next !== Number(input.value)) {
-      input.value = String(next);
-      onStepChange(next);
-    }
-  }, { passive: false });
 }
 
-bindRotary('volume', val => {
-  values.volume = val / 100;
-  updateControlsUI();
-});
+// The line under the title. Changes of state are also announced once, so that a
+// screen reader is not read the countdown every second.
+function playbackState() {
+  if (!context || context.state === 'closed') return 'stopped';
+  return context.state === 'running' && !resumeRequired ? 'playing' : 'paused';
+}
 
-bindRotary('warmth', val => {
-  values.warmth = val / 100;
-  updateControlsUI();
-});
+function countdown() {
+  if (!timerEndMs || !context) return '';
+  const total = Math.ceil(Math.max(0, timerEndMs - Date.now()) / 1000);
+  const mm = String(Math.floor(total / 60)).padStart(2, '0');
+  const ss = String(total % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
 
-bindRotary('timer', step => {
-  setTimerStep(step);
-});
+function updateStatus() {
+  const state = playbackState();
+  const minutes = TIMER_MINUTES[timerStep];
+  const left = countdown();
+  let word = 'Ready';
+  if (failure) {
+    word = failure;
+  } else if (state === 'paused') {
+    word = 'Paused';
+  } else if (state === 'playing') {
+    if (COLORS.every(k => Math.round(values[k] * 100) === 0)) word = 'Raise a noise fader to hear playback';
+    else word = left && timerEndMs - Date.now() <= FADE_SECONDS * 1000 ? 'Fading out' : 'Playing';
+  } else if (timerDone) {
+    word = 'Timer done';
+  }
 
-for (const btn of document.querySelectorAll('[data-timer-step]')) {
-  btn.addEventListener('click', () => {
-    setTimerStep(Number(btn.dataset.timerStep));
-  });
+  let line = word;
+  if (word === 'Playing' && left) line = `Playing · stops in ${left}`;
+  if (word === 'Ready' && minutes > 0) line = `Ready · ${minutes} min timer`;
+
+  $('title').textContent = screenTitle();
+  $('status').textContent = line;
+  if ($('announce').textContent !== word) $('announce').textContent = word;
 }
 
 // Sleep timer management (mirrored to audio worklet for lock-screen accuracy).
@@ -343,24 +249,9 @@ function stopTimerTicker() {
 }
 
 function updateTimerDisplay() {
-  const readout = $('timer-readout');
-  if (!timerEndMs || !context) {
-    readout.textContent = '--:--';
-    readout.classList.remove('active');
-    return;
-  }
-  const remainingMs = Math.max(0, timerEndMs - Date.now());
-  const totalSec = Math.ceil(remainingMs / 1000);
-  const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
-  const ss = String(totalSec % 60).padStart(2, '0');
-  readout.textContent = `${mm}:${ss}`;
-  readout.classList.add('active');
-
-  if (context.state === 'running' && totalSec <= FADE_SECONDS && totalSec > 0) {
-    $('status').textContent = 'FADING OUT';
-    $('pilot-lamp').dataset.state = 'fading';
-  }
-  if (remainingMs <= 0 && context.state === 'running') {
+  $('timer-readout').textContent = countdown() || '--:--';
+  updateStatus();
+  if (timerEndMs && context?.state === 'running' && Date.now() >= timerEndMs) {
     handleTimerExpired();
   }
 }
@@ -368,20 +259,33 @@ function updateTimerDisplay() {
 async function handleTimerExpired() {
   timerEndMs = 0;
   stopTimerTicker();
+  timerDone = true;
   await closeAudio();
-  $('status').textContent = 'TIMER DONE';
-  $('play-label').textContent = 'START';
-  $('play').setAttribute('aria-pressed', 'false');
-  $('pilot-lamp').dataset.state = 'stopped';
-  updateTimerDisplay();
+  updateTransportUI();
 }
 
-const aboutButton = $('open-about');
-const aboutDialog = $('about-dialog');
-if (aboutButton && aboutDialog) {
-  aboutButton.addEventListener('click', () => aboutDialog.showModal());
-  aboutDialog.addEventListener('close', () => aboutButton.focus());
+for (const [buttonId, dialogId] of [['open-about', 'about-dialog'], ['open-font', 'font-dialog']]) {
+  $(buttonId).addEventListener('click', () => $(dialogId).showModal());
+  $(dialogId).addEventListener('close', () => $(buttonId).focus());
 }
+
+// Font choice. The page's head applies the saved one before anything is drawn.
+const savedFont = document.documentElement.dataset.font;
+for (const radio of document.querySelectorAll('input[name="font"]')) {
+  radio.checked = radio.value === (FONTS.includes(savedFont) ? savedFont : FONTS[0]);
+  radio.addEventListener('change', () => {
+    document.documentElement.dataset.font = radio.value;
+    try {
+      localStorage.setItem(FONT_KEY, radio.value);
+    } catch {}
+  });
+}
+
+// Past this width the tools are always open, so a sheet left open is closed.
+window.matchMedia('(min-width: 900px)').addEventListener('change', event => {
+  if (!event.matches || !CSS.supports('selector(:popover-open)')) return;
+  for (const sheet of document.querySelectorAll('.sheet:popover-open')) sheet.hidePopover();
+});
 
 // Custom presets + native <dialog>.
 function presetMatchesCurrent(preset) {
@@ -395,56 +299,44 @@ function presetMatchesCurrent(preset) {
 }
 
 function summarizeMix(src = values) {
-  return [
-    `WHT ${Math.round(src.white * 100)}`,
-    `PNK ${Math.round(src.pink * 100)}`,
-    `BRN ${Math.round(src.brown * 100)}`,
-    `GRN ${Math.round(src.green * 100)}`,
-    `WRM ${Math.round(src.warmth * 100)}`
-  ].join(' · ');
+  return [...COLORS, 'warmth']
+    .map(k => `${capitalise(k)} ${Math.round(src[k] * 100)}%`)
+    .join(' · ');
 }
 
 function renderPresets() {
   const list = $('preset-list');
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.key : null;
   list.replaceChildren();
-  if (presets.length === 0) {
-    const empty = document.createElement('p');
-    empty.className = 'preset-empty';
-    empty.textContent = 'Save your current mix.';
-    list.append(empty);
-    return;
-  }
-
   for (const preset of presets) {
     const chip = document.createElement('div');
-    chip.className = 'preset-chip';
-    if (presetMatchesCurrent(preset)) {
-      chip.classList.add('active');
-    }
+    chip.className = 'preset';
+    const active = presetMatchesCurrent(preset);
+    chip.classList.toggle('active', active);
 
     const applyBtn = document.createElement('button');
     applyBtn.type = 'button';
-    applyBtn.className = 'preset-apply';
     applyBtn.textContent = preset.name;
+    applyBtn.dataset.key = `apply-${preset.id}`;
+    applyBtn.setAttribute('aria-pressed', String(active));
     applyBtn.addEventListener('click', () => {
-      values.white = preset.white;
-      values.pink = preset.pink;
-      values.brown = preset.brown;
-      values.green = preset.green;
-      values.warmth = preset.warmth;
+      for (const k of [...COLORS, 'warmth']) values[k] = preset[k];
       updateControlsUI();
     });
 
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
-    editBtn.className = 'preset-edit';
+    editBtn.dataset.key = `edit-${preset.id}`;
     editBtn.setAttribute('aria-label', `Edit preset ${preset.name}`);
-    editBtn.textContent = '✎';
+    editBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
     editBtn.addEventListener('click', () => openPresetDialog(preset));
 
     chip.append(applyBtn, editBtn);
     list.append(chip);
   }
+  // The list is rebuilt, so put the keyboard back where it was.
+  if (focused) list.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+  $('tab-presets').textContent = `${presets.length} saved`;
 }
 
 const presetDialog = $('preset-dialog');
@@ -468,9 +360,15 @@ if (!('closedBy' in HTMLDialogElement.prototype)) {
   });
 }
 
+// Opening a dialog closes the sheet on a narrow screen. It comes back afterwards.
+let sheetToRestore = null;
+
 function openPresetDialog(existing = null) {
+  sheetToRestore = CSS.supports('selector(:popover-open)') && $('sheet-presets').matches(':popover-open')
+    ? $('sheet-presets')
+    : null;
   editingPresetId = existing ? existing.id : null;
-  presetDialogTitle.textContent = existing ? 'Edit Preset' : 'Save Preset';
+  presetDialogTitle.textContent = existing ? 'Edit preset' : 'Save preset';
   presetSummary.textContent = summarizeMix(existing ?? values);
   presetNameInput.value = existing ? existing.name : '';
   presetDeleteBtn.hidden = !existing;
@@ -483,12 +381,15 @@ function openPresetDialog(existing = null) {
 $('save-preset').addEventListener('click', () => openPresetDialog(null));
 
 presetDialog.addEventListener('close', () => {
+  sheetToRestore?.showPopover();
+  sheetToRestore = null;
   const action = presetDialog.returnValue;
   presetDialog.returnValue = '';
   if (action === 'delete' && editingPresetId) {
     presets = presets.filter(p => p.id !== editingPresetId);
     persistPresets();
     renderPresets();
+    updateStatus();
     updateMediaMetadata();
   } else if (action === 'save') {
     const name = presetNameInput.value.trim().slice(0, 24);
@@ -509,6 +410,7 @@ presetDialog.addEventListener('close', () => {
     }
     persistPresets();
     renderPresets();
+    updateStatus();
     updateMediaMetadata();
   }
   editingPresetId = null;
@@ -555,16 +457,8 @@ function ensureKeepaliveAudio() {
 
 function updateMediaMetadata() {
   if (!('mediaSession' in navigator)) return;
-  const activePreset = presets.find(presetMatchesCurrent);
-  const dominant = COLORS
-    .map(c => ({ c, v: values[c] }))
-    .sort((a, b) => b.v - a.v)[0];
-  const fallbackTitle = dominant && dominant.v > 0
-    ? `${dominant.c[0].toUpperCase()}${dominant.c.slice(1)} Blend`
-    : 'Silence';
-
   navigator.mediaSession.metadata = new MediaMetadata({
-    title: activePreset ? activePreset.name : fallbackTitle,
+    title: mediaTitle(),
     artist: 'Rainbow Noise',
     album: 'rainbowfetch',
     artwork: [
@@ -591,56 +485,12 @@ if ('mediaSession' in navigator) {
   });
 }
 
-// Live VU needle animation (paused when tab hidden to save battery).
-function startVuLoop() {
-  if (vuRafId) return;
-  const needle = $('vu-needle');
-  const tick = () => {
-    if (document.hidden || !context || context.state !== 'running') {
-      vuTargetDeg = VU_REST;
-    }
-    const coeff = vuTargetDeg > vuCurrentDeg ? 0.28 : 0.1;
-    vuCurrentDeg += (vuTargetDeg - vuCurrentDeg) * coeff;
-    needle.style.transform = `rotate(${vuCurrentDeg.toFixed(2)}deg)`;
-
-    if (!document.hidden && (context?.state === 'running' || Math.abs(vuCurrentDeg - VU_REST) > 0.15)) {
-      vuRafId = requestAnimationFrame(tick);
-    } else {
-      vuRafId = 0;
-    }
-  };
-  vuRafId = requestAnimationFrame(tick);
-}
-
-function setVuFromRms(rms) {
-  const db = 20 * Math.log10(Math.max(rms, 1e-4)) - VU_REFERENCE_DBFS;
-  const [minimum, rest] = VU_SCALE[0];
-  const [maximum, full] = VU_SCALE.at(-1);
-  if (db <= minimum) {
-    vuTargetDeg = rest;
-  } else if (db >= maximum) {
-    vuTargetDeg = full;
-  } else {
-    const upper = VU_SCALE.findIndex(([level]) => db <= level);
-    const [low, lowAngle] = VU_SCALE[upper - 1];
-    const [high, highAngle] = VU_SCALE[upper];
-    vuTargetDeg = lowAngle + (db - low) / (high - low) * (highAngle - lowAngle);
-  }
-  startVuLoop();
-}
-
 document.addEventListener('visibilitychange', () => {
-  source?.port.postMessage({ type: 'meter', enabled: !document.hidden });
   if (document.hidden) {
     stopTimerTicker();
-  } else {
-    if (context?.state === 'running') {
-      startVuLoop();
-      if (timerEndMs > 0) {
-        startTimerTicker();
-        updateTimerDisplay();
-      }
-    }
+  } else if (context?.state === 'running' && timerEndMs > 0) {
+    startTimerTicker();
+    updateTimerDisplay();
   }
 });
 
@@ -668,38 +518,11 @@ function pausePlayback() {
 }
 
 function updateTransportUI() {
-  const playBtn = $('play');
-  const playLabel = $('play-label');
-  const statusEl = $('status');
-  const lamp = $('pilot-lamp');
-
-  if (!context || context.state === 'closed') {
-    statusEl.textContent = 'STANDBY';
-    playLabel.textContent = 'START';
-    playBtn.setAttribute('aria-pressed', 'false');
-    lamp.dataset.state = 'stopped';
-    setMediaPlaybackState('none');
-    vuTargetDeg = VU_REST;
-    startVuLoop();
-    return;
-  }
-
-  if (context.state === 'running' && !resumeRequired) {
-    statusEl.textContent = 'ACTIVE';
-    playLabel.textContent = 'STOP';
-    playBtn.setAttribute('aria-pressed', 'true');
-    lamp.dataset.state = 'playing';
-    setMediaPlaybackState('playing');
-    startVuLoop();
-  } else {
-    statusEl.textContent = 'PAUSED BY DEVICE';
-    playLabel.textContent = 'RESUME';
-    playBtn.setAttribute('aria-pressed', 'false');
-    lamp.dataset.state = 'paused';
-    setMediaPlaybackState('paused');
-    vuTargetDeg = VU_REST;
-    startVuLoop();
-  }
+  const state = playbackState();
+  document.body.dataset.state = state;
+  $('play').setAttribute('aria-label', { stopped: 'Start', playing: 'Stop', paused: 'Resume' }[state]);
+  setMediaPlaybackState(state === 'stopped' ? 'none' : state);
+  updateStatus();
 }
 
 async function closeAudio() {
@@ -741,6 +564,8 @@ async function togglePlayback() {
   if (context?.state === 'running' && !resumeRequired) return stopPlayback();
   busy = true;
   $('play').disabled = true;
+  timerDone = false;
+  failure = '';
   try {
     if (context) {
       if (timerEndMs && timerEndMs <= Date.now()) {
@@ -772,8 +597,7 @@ async function togglePlayback() {
         outputChannelCount: [1],
         processorOptions: {
           seed,
-          controls: values,
-          meterEnabled: !document.hidden
+          controls: values
         }
       });
       gain = context.createGain();
@@ -786,9 +610,7 @@ async function togglePlayback() {
         if (context !== active) return;
         const msg = e.data;
         if (!msg) return;
-        if (msg.type === 'meter') {
-          setVuFromRms(msg.rms);
-        } else if (msg.type === 'timer-ended') {
+        if (msg.type === 'timer-ended') {
           handleTimerExpired();
         }
       };
@@ -796,8 +618,8 @@ async function togglePlayback() {
       source.onprocessorerror = async () => {
         if (context === active) {
           await closeAudio();
+          failure = 'Audio error · press Play to retry';
           updateTransportUI();
-          $('status').textContent = 'AUDIO ERROR · RETRY';
         }
       };
 
@@ -818,8 +640,8 @@ async function togglePlayback() {
     }
   } catch (error) {
     await closeAudio();
+    failure = error.message;
     updateTransportUI();
-    $('status').textContent = error.message;
   } finally {
     busy = false;
     $('play').disabled = false;
