@@ -1,7 +1,7 @@
 /* One dark look, tinted by the loudest noise colour. */
-@font-face { font-family: 'Figtree'; src: url('./fonts/Figtree.ttf') format('truetype'); font-weight: 300 900; font-display: swap; }
-@font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('./fonts/AtkinsonHyperlegibleNext.ttf') format('truetype'); font-weight: 200 800; font-display: swap; }
-@font-face { font-family: 'OpenDyslexic'; src: url('./fonts/OpenDyslexic.otf') format('opentype'); font-display: swap; }
+@font-face { font-family: 'Figtree'; src: url('./fonts/Figtree.woff2') format('woff2'); font-weight: 300 900; font-display: swap; }
+@font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('./fonts/AtkinsonHyperlegibleNext.woff2') format('woff2'); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: 'OpenDyslexic'; src: url('./fonts/OpenDyslexic.woff2') format('woff2'); font-display: swap; }
 
 :root {
   color-scheme: dark;

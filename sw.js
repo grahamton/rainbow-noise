@@ -1,18 +1,17 @@
-const CACHE = 'rainbow-noise-v11';
+const CACHE = 'rainbow-noise-v12';
 const ASSETS = [
   './',
-  './index.html',
-  './style.css?v=10',
-  './app.mjs?v=10',
+  './style.css?v=11',
+  './app.mjs?v=11',
   './dsp.mjs',
   './worklet.mjs',
   './manifest.webmanifest',
   './icon.svg',
   './icon-192.png',
   './icon-512.png',
-  './fonts/Figtree.ttf',
-  './fonts/AtkinsonHyperlegibleNext.ttf',
-  './fonts/OpenDyslexic.otf'
+  './fonts/Figtree.woff2',
+  './fonts/AtkinsonHyperlegibleNext.woff2',
+  './fonts/OpenDyslexic.woff2'
 ];
 
 self.addEventListener('install', event => {
@@ -37,15 +36,21 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  const fromNetwork = () => fetch(request).then(response => {
+    if (response && response.ok && response.type === 'basic') {
+      const copy = response.clone();
+      caches.open(CACHE).then(cache => cache.put(request, copy));
+    }
+    return response;
+  });
+
+  // Fonts and icons rarely change, so the cached copy is used; change CACHE when
+  // one does. Code comes from the network first, so updates arrive.
+  if (/\.(woff2|png|svg)$/.test(url.pathname)) {
+    event.respondWith(caches.match(request).then(hit => hit || fromNetwork()));
+    return;
+  }
   event.respondWith(
-    fetch(request)
-      .then(response => {
-        if (response && response.ok && response.type === 'basic') {
-          const copy = response.clone();
-          caches.open(CACHE).then(cache => cache.put(request, copy));
-        }
-        return response;
-      })
-      .catch(() => caches.match(request))
+    fromNetwork().catch(() => caches.match(request, { ignoreSearch: request.mode === 'navigate' }))
   );
 });

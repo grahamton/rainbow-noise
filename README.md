@@ -58,7 +58,7 @@ No build step and no dependencies.
 python3 -m http.server 8000 --bind 127.0.0.1   # Windows: py -3 -m http.server ...
 ```
 
-Open <http://localhost:8000> in a browser with AudioWorklet support and press **POWER**.
+Open <http://localhost:8000> in a browser with AudioWorklet support and press **Play**.
 
 ### Windows
 
