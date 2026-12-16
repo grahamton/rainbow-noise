@@ -1,4 +1,5 @@
 import { DEFAULT_CONTROLS } from './dsp.mjs';
+import { mixHash, parseMix } from './share.mjs';
 
 const $ = id => document.getElementById(id);
 
@@ -412,6 +413,46 @@ presetDialog.addEventListener('close', () => {
   editingPresetId = null;
 });
 
+// Sharing. The mix travels in the link itself; no server sees it.
+async function shareMix() {
+  const url = new URL(mixHash(values), location.origin + location.pathname).href;
+  const note = $('share-note');
+  const link = $('share-link');
+  note.textContent = '';
+  link.hidden = true;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: `Rainbow Noise: ${screenTitle()}`, url });
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    note.textContent = 'Link copied.';
+  } catch {
+    note.textContent = 'Copy this link:';
+    link.value = url;
+    link.hidden = false;
+    link.select();
+  }
+}
+
+$('share-mix').addEventListener('click', shareMix);
+
+// Opening a shared link sets the sliders. It never starts playback.
+function loadSharedMix() {
+  const mix = parseMix(location.hash);
+  if (!mix) return;
+  Object.assign(values, mix);
+  history.replaceState(null, '', location.pathname + location.search);
+  updateControlsUI();
+  $('announce').textContent = 'Shared mix loaded';
+}
+
+window.addEventListener('hashchange', loadSharedMix);
+
 // Silent WAV keepalive + Media Session for Pixel lock-screen & Bluetooth stability.
 function ensureKeepaliveAudio() {
   if (keepaliveAudio) return keepaliveAudio;
@@ -675,6 +716,7 @@ window.addEventListener('pagehide', () => {
 // Initial UI sync & offline Service Worker registration.
 updateControlsUI();
 updateTransportUI();
+loadSharedMix();
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
   window.addEventListener('load', () => {
