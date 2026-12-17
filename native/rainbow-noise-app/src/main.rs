@@ -905,10 +905,17 @@ impl Panel {
         cx.notify();
     }
 
-    fn about_button() -> Button {
-        Button::new("about")
+    /// A button with no fill. In high contrast it needs an outline, or
+    /// nothing shows that it is a button.
+    fn quiet(&self, button: Button) -> Button {
+        button.ghost().when_some(self.contrast, |button, palette| {
+            button.border_1().border_color(color(palette.text))
+        })
+    }
+
+    fn about_button(&self) -> Button {
+        self.quiet(Button::new("about"))
             .label("About")
-            .ghost()
             .on_click(|_, window, cx| {
                 window.open_dialog(cx, |dialog, _, _| {
                     dialog.title("About Rainbow Noise").child(ABOUT)
@@ -919,9 +926,8 @@ impl Panel {
     /// Opens the font choice, each name in its own font.
     fn font_button(&self) -> Button {
         let session = self.session.clone();
-        Button::new("font")
+        self.quiet(Button::new("font"))
             .label("Font")
-            .ghost()
             .on_click(move |_, window, cx| {
                 let session = session.clone();
                 window.open_dialog(cx, move |dialog, _, cx| {
@@ -1037,11 +1043,10 @@ impl Panel {
                     .pr_4()
                     .gap_2()
                     .child(self.font_button())
-                    .child(Self::about_button())
+                    .child(self.about_button())
                     .child(
-                        Button::new("bedside")
+                        self.quiet(Button::new("bedside"))
                             .label("Bedside view")
-                            .ghost()
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.set_full(false, window, cx);
                             })),
@@ -1144,9 +1149,8 @@ impl Panel {
                             .justify_between()
                             .child(div().text_xl().child(title))
                             .child(
-                                Button::new("close-drawer")
+                                self.quiet(Button::new("close-drawer"))
                                     .icon(IconName::Close)
-                                    .ghost()
                                     .accessibility_label("Close")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.open_drawer(None, window, cx);
@@ -1198,33 +1202,32 @@ impl Render for Panel {
         }
 
         let muted = cx.theme().muted_foreground;
-        let header =
-            TitleBar::new()
-                .h(HEADER)
-                .bg(cx.theme().background)
-                .border_b_0()
-                .pl_6()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .when(self.typeface != Typeface::OpenDyslexic, |name| {
-                            name.child("Rainbow Noise")
+        let header = TitleBar::new()
+            .h(HEADER)
+            .bg(cx.theme().background)
+            .border_b_0()
+            .pl_6()
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(muted)
+                    .when(self.typeface != Typeface::OpenDyslexic, |name| {
+                        name.child("Rainbow Noise")
+                    }),
+            )
+            .child(
+                h_flex()
+                    .occlude()
+                    .pr_2()
+                    .gap_1()
+                    .child(self.font_button())
+                    .child(self.about_button())
+                    .child(self.quiet(Button::new("full")).label("Full mode").on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.set_full(true, window, cx);
                         }),
-                )
-                .child(
-                    h_flex()
-                        .occlude()
-                        .pr_2()
-                        .gap_1()
-                        .child(self.font_button())
-                        .child(Self::about_button())
-                        .child(Button::new("full").label("Full mode").ghost().on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.set_full(true, window, cx);
-                            }),
-                        )),
-                );
+                    )),
+            );
 
         let centre = v_flex()
             .flex_1()
