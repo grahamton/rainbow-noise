@@ -1,7 +1,10 @@
 {
+  "id": "./",
   "name": "Rainbow Noise",
   "short_name": "Rainbow Noise",
   "description": "A noise generator for sleep and focus.",
+  "lang": "en",
+  "categories": ["health", "lifestyle", "music"],
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -9,22 +12,18 @@
   "background_color": "#101113",
   "theme_color": "#101113",
   "icons": [
-    {
-      "src": "./icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "./icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
-    }
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "./icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "30-minute sleep timer", "short_name": "30 min", "url": "./?timer=30", "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }] },
+    { "name": "60-minute sleep timer", "short_name": "60 min", "url": "./?timer=60", "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }] }
+  ],
+  "screenshots": [
+    { "src": "./screenshots/narrow.png", "sizes": "750x1400", "type": "image/png", "form_factor": "narrow", "label": "The player on a phone" },
+    { "src": "./screenshots/wide.png", "sizes": "1280x720", "type": "image/png", "form_factor": "wide", "label": "Player, mix, sleep timer and presets" }
   ]
 }

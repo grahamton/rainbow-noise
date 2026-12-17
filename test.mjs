@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { Noise, DEFAULT_CONTROLS } from './dsp.mjs';
+import { mixHash, parseMix } from './share.mjs';
 
 function measureBands(engine, rate, n = 32768, blocks = 16) {
   const bands = [125, 500, 1000, 2000, 4000];
@@ -175,5 +176,13 @@ goldenEngineA.render(goldenA);
 assert(Math.abs(goldenA[0] - (-0.012928894720971584)) < 1e-12);
 assert(Math.abs(goldenA[999] - 0.025204386562108994) < 1e-12);
 console.log('48000 golden sample[0]=', goldenA[0].toFixed(9), 'sample[999]=', goldenA[999].toFixed(9));
+
+// Share links.
+const shared = { white: 0, pink: 0.6, brown: 0.8, green: 0, warmth: 0.3 };
+assert.equal(mixHash({ ...shared, volume: 1 }), '#mix=0,60,80,0,30');
+assert.deepEqual(parseMix(mixHash(shared)), shared);
+for (const bad of ['', '#mix=', '#mix=1,2,3,4', '#mix=1,2,3,4,101', '#mix=1,2,3,4,5,6', '#mix=a,2,3,4,5', '#mix=-1,2,3,4,5']) {
+  assert.equal(parseMix(bad), null, bad);
+}
 
 console.log('PASS: spectra, RMS balance, warmth, volume curve, silence, startup snap, and 128-frame continuity.');

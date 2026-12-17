@@ -5,17 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" id="theme-color" content="#101113">
-  <script>
-  try {
-    const font = localStorage.getItem('rainbow-noise-font');
-    if (font) document.documentElement.dataset.font = font;
-  } catch {}
-  </script>
+  <script src="./boot.js"></script>
   <title>Rainbow Noise — A sound machine for the (un)sleepy and (un)focused</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=10">
+  <link rel="stylesheet" href="./style.css?v=12">
 </head>
 <body data-color="white" data-state="stopped">
   <header class="top">
@@ -27,6 +22,7 @@
       <button type="button" class="pill" data-solo="green" aria-pressed="false"><span class="dot"></span>Green</button>
     </div>
     <div class="top-actions">
+      <button type="button" class="link" id="install" hidden>Install</button>
       <button type="button" class="link" id="open-font" aria-haspopup="dialog">Font</button>
       <button type="button" class="link" id="open-about" aria-haspopup="dialog">About</button>
     </div>
@@ -46,12 +42,13 @@
         <p class="title" id="title">White noise</p>
         <p class="status" id="status">Ready</p>
         <p class="visually-hidden" role="status" id="announce"></p>
+        <button type="button" class="link" id="stop">Stop</button>
       </div>
       <div class="dots" role="group" aria-label="Play one colour">
-        <button type="button" data-solo="white" aria-label="White noise" aria-pressed="true"><span class="dot"></span></button>
-        <button type="button" data-solo="pink" aria-label="Pink noise" aria-pressed="false"><span class="dot"></span></button>
-        <button type="button" data-solo="brown" aria-label="Brown noise" aria-pressed="false"><span class="dot"></span></button>
-        <button type="button" data-solo="green" aria-label="Green noise" aria-pressed="false"><span class="dot"></span></button>
+        <button type="button" data-solo="white" aria-label="White noise" aria-pressed="true"><span class="dot"></span>White</button>
+        <button type="button" data-solo="pink" aria-label="Pink noise" aria-pressed="false"><span class="dot"></span>Pink</button>
+        <button type="button" data-solo="brown" aria-label="Brown noise" aria-pressed="false"><span class="dot"></span>Brown</button>
+        <button type="button" data-solo="green" aria-label="Green noise" aria-pressed="false"><span class="dot"></span>Green</button>
       </div>
     </section>
 
@@ -62,12 +59,12 @@
           <button type="button" class="close" popovertarget="sheet-mix" popovertargetaction="hide" aria-label="Close">&#x2715;</button>
         </div>
         <div class="rows">
-          <label class="row"><span>White</span><input type="range" id="white" min="0" max="100"><output for="white"></output></label>
-          <label class="row"><span>Pink</span><input type="range" id="pink" min="0" max="100"><output for="pink"></output></label>
-          <label class="row"><span>Brown</span><input type="range" id="brown" min="0" max="100"><output for="brown"></output></label>
-          <label class="row"><span>Green</span><input type="range" id="green" min="0" max="100"><output for="green"></output></label>
-          <label class="row"><span>Warmth</span><input type="range" id="warmth" min="0" max="100"><output for="warmth"></output></label>
-          <label class="row"><span>Volume</span><input type="range" id="volume" min="0" max="100"><output for="volume"></output></label>
+          <label class="row"><span>White</span><input type="range" id="white" min="0" max="100"><output for="white" aria-hidden="true"></output></label>
+          <label class="row"><span>Pink</span><input type="range" id="pink" min="0" max="100"><output for="pink" aria-hidden="true"></output></label>
+          <label class="row"><span>Brown</span><input type="range" id="brown" min="0" max="100"><output for="brown" aria-hidden="true"></output></label>
+          <label class="row"><span>Green</span><input type="range" id="green" min="0" max="100"><output for="green" aria-hidden="true"></output></label>
+          <label class="row"><span>Warmth</span><input type="range" id="warmth" min="0" max="100"><output for="warmth" aria-hidden="true"></output></label>
+          <label class="row"><span>Volume</span><input type="range" id="volume" min="0" max="100"><output for="volume" aria-hidden="true"></output></label>
         </div>
       </section>
 
@@ -95,10 +92,15 @@
         <div class="presets">
           <div id="preset-list" class="preset-list"></div>
           <button type="button" id="save-preset" class="save">+ Save mix</button>
+          <button type="button" id="share-mix" class="save">Share mix</button>
         </div>
+        <p class="note" id="share-note" role="status"></p>
+        <input type="text" id="share-link" class="share-link" aria-label="Link to this mix" readonly hidden>
       </section>
     </div>
   </main>
+
+  <div class="update-bar" id="update-bar" role="status"></div>
 
   <nav class="tabs" aria-label="Controls">
     <button type="button" popovertarget="sheet-mix"><span>Mix</span><small id="tab-mix"></small></button>
@@ -111,10 +113,10 @@
     <form method="dialog">
       <fieldset class="fonts">
         <legend class="visually-hidden">Font</legend>
-        <label style="font-family: Figtree, system-ui"><input type="radio" name="font" value="figtree"> Figtree</label>
-        <label style="font-family: OpenDyslexic, system-ui"><input type="radio" name="font" value="opendyslexic"> OpenDyslexic</label>
-        <label style="font-family: 'Atkinson Hyperlegible Next', system-ui"><input type="radio" name="font" value="atkinson"> Atkinson Hyperlegible</label>
-        <label style="font-family: system-ui"><input type="radio" name="font" value="system"> System</label>
+        <label class="face-figtree"><input type="radio" name="font" value="figtree"> Figtree</label>
+        <label class="face-opendyslexic"><input type="radio" name="font" value="opendyslexic"> OpenDyslexic</label>
+        <label class="face-atkinson"><input type="radio" name="font" value="atkinson"> Atkinson Hyperlegible</label>
+        <label class="face-system"><input type="radio" name="font" value="system"> System</label>
       </fieldset>
       <div class="actions"><button type="submit" class="primary">Done</button></div>
     </form>
@@ -142,9 +144,13 @@
         <button type="submit" value="cancel" class="secondary" formnovalidate>Cancel</button>
         <button type="submit" id="preset-delete" value="delete" class="secondary danger" formnovalidate hidden>Delete</button>
       </div>
+      <div id="preset-update" class="update" hidden>
+        <p id="preset-current" class="note"></p>
+        <button type="submit" value="update" class="secondary">Update to current mix</button>
+      </div>
     </form>
   </dialog>
 
-  <script type="module" src="./app.mjs?v=10"></script>
+  <script type="module" src="./app.mjs?v=12"></script>
 </body>
 </html>

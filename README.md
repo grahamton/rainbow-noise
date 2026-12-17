@@ -34,6 +34,10 @@ Blend them, add **Warmth** for low-end body, set a **sleep timer** (15 to 90 min
 
 One dark look, tinted by the loudest noise colour, with a choice of Figtree, OpenDyslexic, Atkinson Hyperlegible or your system font. Install it from the browser and it works offline, including in Airplane Mode.
 
+**Share a mix** as a link: the colours and warmth travel in the address itself, so no server or account is involved.
+
+It is built to work with screen readers, keyboards, large text, reduced motion and Windows high contrast. If something is hard to use, please say so.
+
 ## Windows app
 
 <p align="center">
@@ -58,7 +62,7 @@ No build step and no dependencies.
 python3 -m http.server 8000 --bind 127.0.0.1   # Windows: py -3 -m http.server ...
 ```
 
-Open <http://localhost:8000> in a browser with AudioWorklet support and press **POWER**.
+Open <http://localhost:8000> in a browser with AudioWorklet support and press **Play**.
 
 ### Windows
 

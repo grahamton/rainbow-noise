@@ -1,4 +1,5 @@
 import { DEFAULT_CONTROLS } from './dsp.mjs';
+import { mixHash, parseMix } from './share.mjs';
 
 const $ = id => document.getElementById(id);
 
@@ -372,6 +373,8 @@ function openPresetDialog(existing = null) {
   presetSummary.textContent = summarizeMix(existing ?? values);
   presetNameInput.value = existing ? existing.name : '';
   presetDeleteBtn.hidden = !existing;
+  $('preset-update').hidden = !existing || presetMatchesCurrent(existing);
+  $('preset-current').textContent = `Now: ${summarizeMix()}`;
   presetDialog.returnValue = '';
   presetDialog.showModal();
   presetNameInput.focus();
@@ -391,22 +394,16 @@ presetDialog.addEventListener('close', () => {
     renderPresets();
     updateStatus();
     updateMediaMetadata();
-  } else if (action === 'save') {
+  } else if (action === 'save' || action === 'update') {
     const name = presetNameInput.value.trim().slice(0, 24);
     if (!name) return;
+    const { volume, ...mix } = values;
     if (editingPresetId) {
-      presets = presets.map(p => (p.id === editingPresetId ? { ...p, name } : p));
+      const changes = action === 'update' ? { name, ...mix } : { name };
+      presets = presets.map(p => (p.id === editingPresetId ? { ...p, ...changes } : p));
     } else {
       const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
-      presets.push({
-        id,
-        name,
-        white: values.white,
-        pink: values.pink,
-        brown: values.brown,
-        green: values.green,
-        warmth: values.warmth
-      });
+      presets.push({ id, name, ...mix });
     }
     persistPresets();
     renderPresets();
@@ -415,6 +412,72 @@ presetDialog.addEventListener('close', () => {
   }
   editingPresetId = null;
 });
+
+// Sharing. The mix travels in the link itself; no server sees it.
+async function shareMix() {
+  const url = new URL(mixHash(values), location.origin + location.pathname).href;
+  const note = $('share-note');
+  const link = $('share-link');
+  note.textContent = '';
+  link.hidden = true;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: `Rainbow Noise: ${screenTitle()}`, url });
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    note.textContent = 'Link copied.';
+  } catch {
+    note.textContent = 'Copy this link:';
+    link.value = url;
+    link.hidden = false;
+    link.select();
+  }
+}
+
+$('share-mix').addEventListener('click', shareMix);
+
+// Opening a shared link sets the sliders. It never starts playback.
+function loadSharedMix() {
+  const mix = parseMix(location.hash);
+  if (!mix) return;
+  Object.assign(values, mix);
+  history.replaceState(null, '', location.pathname + location.search);
+  updateControlsUI();
+  $('announce').textContent = 'Shared mix loaded';
+}
+
+window.addEventListener('hashchange', loadSharedMix);
+
+// Install button, offered only where the browser says the app can be installed.
+let installPrompt = null;
+
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  installPrompt = event;
+  $('install').hidden = false;
+});
+
+$('install').addEventListener('click', async () => {
+  const prompt = installPrompt;
+  installPrompt = null;
+  $('install').hidden = true;
+  await prompt?.prompt();
+});
+
+window.addEventListener('appinstalled', () => {
+  $('install').hidden = true;
+});
+
+// An app shortcut such as ?timer=30 sets the timer. It never starts playback.
+function loadShortcutTimer() {
+  const step = TIMER_MINUTES.indexOf(Number(new URLSearchParams(location.search).get('timer')));
+  if (step > 0) setTimerStep(step);
+}
 
 // Silent WAV keepalive + Media Session for Pixel lock-screen & Bluetooth stability.
 function ensureKeepaliveAudio() {
@@ -652,6 +715,23 @@ $('play').addEventListener('click', event => {
   if (event.isTrusted) togglePlayback();
 });
 
+$('stop').addEventListener('click', async () => {
+  await stopPlayback();
+  $('play').focus();
+});
+
+// Space plays and stops when nothing else has the keyboard. A focused button or
+// slider keeps its own use of the key.
+document.addEventListener('keydown', event => {
+  if (event.code !== 'Space' || !event.isTrusted || event.repeat) return;
+  if (event.ctrlKey || event.altKey || event.metaKey) return;
+  if (event.target !== document.body && event.target !== document.documentElement) return;
+  if (document.querySelector('dialog[open]')) return;
+  if (CSS.supports('selector(:popover-open)') && document.querySelector('.sheet:popover-open')) return;
+  event.preventDefault();
+  togglePlayback();
+});
+
 window.addEventListener('pagehide', () => {
   if (!context) return;
   muteOutput();
@@ -662,9 +742,40 @@ window.addEventListener('pagehide', () => {
 // Initial UI sync & offline Service Worker registration.
 updateControlsUI();
 updateTransportUI();
+loadSharedMix();
+loadShortcutTimer();
+
+// A new service worker waits until asked, and the page offers to reload for it.
+function offerUpdate(worker) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Update ready · Reload';
+  button.addEventListener('click', () => {
+    navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+    worker.postMessage({ type: 'skip-waiting' });
+  });
+  $('update-bar').replaceChildren(button);
+}
+
+async function registerServiceWorker() {
+  const registration = await navigator.serviceWorker.register('./sw.js');
+  // With no controller this is the first install, not an update.
+  const check = worker => {
+    if (worker?.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(worker);
+  };
+  check(registration.waiting);
+  registration.addEventListener('updatefound', () => {
+    const worker = registration.installing;
+    worker.addEventListener('statechange', () => check(worker));
+  });
+  // An installed app can stay open for days.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) registration.update().catch(() => {});
+  });
+}
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    registerServiceWorker().catch(() => {});
   });
 }

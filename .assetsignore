@@ -8,6 +8,8 @@ wrangler.jsonc
 .wrangler
 
 native
+fonts/*.ttf
+fonts/*.otf
 
 docs
 LICENSE
