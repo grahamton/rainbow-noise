@@ -4,12 +4,13 @@
 // No console window behind release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{
-    ActiveTheme, Icon, IconName, Selectable, Sizable, Size, WindowExt, h_flex, v_flex,
+    ActiveTheme, FocusTrapElement, Icon, IconName, Selectable, Sizable, Size, TitleBar, WindowExt,
+    h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -49,6 +50,7 @@ const VOLUME: usize = 4;
 const WARMTH: usize = 5;
 
 /// The window's two sizes: the bedside view and the full mode.
+const HEADER: Pixels = px(56.);
 const BEDSIDE: (f32, f32) = (420., 760.);
 const FULL: (f32, f32) = (1000., 680.);
 
@@ -278,6 +280,14 @@ struct Panel {
     fade: Option<Task<()>>,
     /// Whether the window has focus, so is worth animating.
     active: bool,
+    /// The system's colours, while Windows high contrast is on.
+    contrast: Option<Palette>,
+    /// Holds the keyboard when no control does, so that Space plays and stops.
+    root_focus: FocusHandle,
+    /// Keeps Tab inside the open sheet.
+    sheet_focus: FocusHandle,
+    /// What had the keyboard before the sheet opened.
+    opener: Option<FocusHandle>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -310,7 +320,11 @@ impl Panel {
             .collect();
         let mode = present::strongest(&session.read(cx).player.controls());
         let typeface = session.read(cx).typeface;
-        theme::apply(PALETTES[mode], typeface.family(), Some(window), cx);
+        let contrast = theme::high_contrast();
+        let shown = contrast.unwrap_or(PALETTES[mode]);
+        theme::apply(shown, typeface.family(), Some(window), cx);
+        let root_focus = cx.focus_handle();
+        window.focus(&root_focus, cx);
         subscriptions.push(
             cx.observe_in(&session, window, |this, session, window, cx| {
                 let mode = present::strongest(&session.read(cx).player.controls());
@@ -327,13 +341,33 @@ impl Panel {
             }),
         );
 
-        subscriptions.push(cx.observe_window_activation(window, |_, _, cx| cx.notify()));
+        // Turning high contrast on or off takes the focus away and back.
+        subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
+            let contrast = theme::high_contrast();
+            if contrast != this.contrast {
+                this.contrast = contrast;
+                this.fade_colours(window, cx);
+            }
+            cx.notify();
+        }));
+        // A control that had the keyboard can go away, as a deleted preset does.
+        subscriptions.push(cx.on_focus_lost(window, |this, window, cx| {
+            let home = match this.drawer {
+                Some(_) => &this.sheet_focus,
+                None => &this.root_focus,
+            };
+            window.focus(home, cx);
+        }));
 
         Self {
             session,
             sliders,
             typeface,
-            shown: PALETTES[mode],
+            shown,
+            contrast,
+            root_focus,
+            sheet_focus: cx.focus_handle(),
+            opener: None,
             fade: None,
             active: false,
             drawer: None,
@@ -345,7 +379,14 @@ impl Panel {
     /// Moves the window's colours to those of the current mode.
     fn fade_colours(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let from = self.shown;
-        let to = PALETTES[self.mode];
+        let to = self.contrast.unwrap_or(PALETTES[self.mode]);
+        // No fade with animations off, or between the system's own colours.
+        if cx.reduce_motion() || self.contrast.is_some() {
+            self.fade = None;
+            self.shown = to;
+            theme::apply(to, self.typeface.family(), Some(window), cx);
+            return;
+        }
         self.fade = Some(cx.spawn_in(window, async move |this, cx| {
             for step in 1..=FADE_STEPS {
                 cx.background_executor().timer(FADE_STEP).await;
@@ -485,8 +526,13 @@ impl Panel {
             .map(|(i, preset)| {
                 let active = preset.matches(&controls);
                 h_flex()
+                    .gap(px(2.))
                     .child(
                         Button::new(("preset", i))
+                            .h(px(40.))
+                            .rounded(px(20.))
+                            .rounded_tr(px(6.))
+                            .rounded_br(px(6.))
                             .label(preset.name.clone())
                             .selected(active)
                             .when(active, |b| b.primary())
@@ -494,11 +540,18 @@ impl Panel {
                                 this.apply_preset(i, window, cx);
                             })),
                     )
-                    .child(Button::new(("preset-edit", i)).label("✎").ghost().on_click(
-                        cx.listener(move |this, _, window, cx| {
-                            this.preset_dialog(Some(i), window, cx);
-                        }),
-                    ))
+                    .child(
+                        Button::new(("preset-edit", i))
+                            .label("✎")
+                            .h(px(40.))
+                            .rounded(px(20.))
+                            .rounded_tl(px(6.))
+                            .rounded_bl(px(6.))
+                            .when(active, |b| b.primary())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.preset_dialog(Some(i), window, cx);
+                            })),
+                    )
             })
             .collect();
 
@@ -555,30 +608,32 @@ impl Panel {
                     .child(div().text_size(px(48.)).child(countdown))
             })
             .child(
-                ButtonGroup::new("timer")
-                    .outline()
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .gap_1()
                     .children(TIMER_MINUTES.map(|minutes| {
                         let label = if minutes == 0 {
                             "Off".to_string()
                         } else {
                             format!("{minutes} min")
                         };
+                        let session = session.clone();
                         Button::new(("timer", minutes as usize))
                             .label(label)
+                            .flex_1()
+                            .h(px(44.))
+                            .rounded(px(22.))
                             .selected(minutes == selected)
                             .when(minutes == selected, |b| b.custom(chosen))
-                    }))
-                    .on_click(move |clicked, _, cx| {
-                        let Some(&minutes) = clicked.first().and_then(|&i| TIMER_MINUTES.get(i))
-                        else {
-                            return;
-                        };
-                        session.update(cx, |session, cx| {
-                            session.player.set_timer(Duration::from_secs(minutes * 60));
-                            session.timer_done = false;
-                            cx.notify();
-                        });
-                    }),
+                            .on_click(move |_, _, cx| {
+                                session.update(cx, |session, cx| {
+                                    session.player.set_timer(Duration::from_secs(minutes * 60));
+                                    session.timer_done = false;
+                                    cx.notify();
+                                });
+                            })
+                    })),
             )
             .when(!compact, |row| {
                 row.child(
@@ -589,9 +644,39 @@ impl Panel {
             })
     }
 
-    fn open_drawer(&mut self, drawer: Option<Drawer>, cx: &mut Context<Self>) {
+    /// Opens a sheet and gives it the keyboard, or closes it and hands the
+    /// keyboard back.
+    fn open_drawer(&mut self, drawer: Option<Drawer>, window: &mut Window, cx: &mut Context<Self>) {
+        if drawer.is_some() {
+            self.opener = window.focused(cx);
+            window.focus(&self.sheet_focus, cx);
+        } else {
+            let back = self
+                .opener
+                .take()
+                .unwrap_or_else(|| self.root_focus.clone());
+            window.focus(&back, cx);
+        }
         self.drawer = drawer;
         cx.notify();
+    }
+
+    /// Space plays and stops while no control has the keyboard. A focused
+    /// button or slider keeps its own use of the key.
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = &event.keystroke;
+        if key.key != "space"
+            || key.modifiers.modified()
+            || event.is_held
+            || !self.root_focus.is_focused(window)
+        {
+            return;
+        }
+        self.session.update(cx, |session, cx| {
+            session.power();
+            cx.notify();
+        });
+        cx.stop_propagation();
     }
 
     /// The play button in its two rings.
@@ -627,19 +712,56 @@ impl Panel {
                 .size(px(size))
                 .rounded_full()
         };
+        let contrast = self.contrast.is_some();
+        let (edge, glow) = match (contrast, playing) {
+            (true, _) => (color(palette.second), None),
+            (false, true) => (
+                color(palette.accent).opacity(0.5),
+                Some(glow(color(palette.accent).opacity(0.4), 72.)),
+            ),
+            (false, false) => (
+                color(palette.second).opacity(0.4),
+                Some(glow(color(palette.second).opacity(0.3), 48.)),
+            ),
+        };
         let outer = ring(280.).bg(color(palette.ring_outer)).child(
             ring(220.)
                 .bg(color(palette.ring_inner))
-                .border(px(6.))
-                .border_color(color(palette.second))
+                .border(px(10.))
+                .border_color(edge)
+                .when_some(glow, |ring, glow| ring.shadow(vec![glow]))
                 .child(button),
         );
         // The fixed frame keeps the swelling ring from moving its neighbours.
-        let frame = ring(300.);
-        if !(playing && self.active) {
+        let frame = ring(300.).relative();
+        if !(playing && self.active) || contrast {
             return frame.child(outer);
         }
-        frame.child(outer.with_animation(
+        // Two rings leave the button, half a breath apart. Like the breathing,
+        // they stop after two minutes.
+        let accent = color(palette.accent);
+        let ripple = move |id: &'static str, delay: f32| {
+            div().absolute().rounded_full().border_2().with_animation(
+                id,
+                Animation::new(BREATH * BREATHS).with_max_fps(30.),
+                move |ring, phase| {
+                    let breaths = phase * BREATHS as f32 - delay;
+                    let t = breaths.rem_euclid(1.);
+                    let eased = 1. - (1. - t) * (1. - t);
+                    let size = 218. + 188. * eased;
+                    let alpha = if breaths < 0. || phase >= 1. {
+                        0.
+                    } else {
+                        0.45 * (1. - eased)
+                    };
+                    ring.size(px(size))
+                        .left(px((300. - size) / 2.))
+                        .top(px((300. - size) / 2.))
+                        .border_color(accent.opacity(alpha))
+                },
+            )
+        };
+        let breathing = outer.with_animation(
             "breathe",
             Animation::new(BREATH * BREATHS).with_max_fps(30.),
             move |ring, phase| {
@@ -648,7 +770,11 @@ impl Panel {
                 ring.size(px(280. + 20. * swell))
                     .bg(color(palette.ring_outer).blend(glow))
             },
-        ))
+        );
+        frame
+            .child(breathing)
+            .child(ripple("ripple", 0.))
+            .child(ripple("ripple-late", 0.5))
     }
 
     /// One dot per noise colour; choosing one plays that colour alone.
@@ -657,15 +783,35 @@ impl Panel {
         let mode = self.mode;
         let dots: Vec<_> = (0..present::CHANNELS.len())
             .map(|i| {
-                let ring = if i == mode {
-                    color(PALETTES[i].accent)
+                let contrast = self.contrast.is_some();
+                let chosen = contrast && present::is_solo(&controls, i);
+                let ring = if contrast {
+                    color(if chosen {
+                        self.shown.text
+                    } else {
+                        self.shown.bg
+                    })
+                } else if i == mode {
+                    color(PALETTES[i].accent).opacity(0.55)
                 } else {
                     color(self.shown.bg)
                 };
+                // In high contrast the chosen colour is filled, not just ringed.
+                let fill = if chosen {
+                    self.shown.accent
+                } else {
+                    self.shown.bg
+                };
+                let hover = if chosen { fill } else { self.shown.surface };
+                let (mut fill, mut hover) = (color(fill), color(hover));
+                if !contrast && i == mode {
+                    fill = fill.blend(color(PALETTES[i].accent).opacity(0.14));
+                    hover = fill;
+                }
                 let plain = ButtonCustomVariant::new(cx)
-                    .color(color(self.shown.bg))
-                    .hover(color(self.shown.surface))
-                    .active(color(self.shown.surface));
+                    .color(fill)
+                    .hover(hover)
+                    .active(hover);
                 Button::new(("colour", i))
                     .custom(plain)
                     .rounded(px(22.))
@@ -680,7 +826,10 @@ impl Panel {
                             .size(px(24.))
                             .flex_none()
                             .rounded_full()
-                            .bg(color(PALETTES[i].accent)),
+                            .bg(color(PALETTES[i].accent))
+                            .when(contrast, |dot| {
+                                dot.border_1().border_color(color(self.shown.text))
+                            }),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.solo(i, window, cx);
@@ -716,11 +865,12 @@ impl Panel {
             .w_full()
             .gap_2()
             .p_4()
-            .border_t_1()
-            .border_color(line)
+            .when(self.contrast.is_some(), |tabs| {
+                tabs.border_t_1().border_color(line)
+            })
             .children(tabs.into_iter().map(|(drawer, name, value)| {
                 Button::new(name)
-                    .rounded(px(14.))
+                    .rounded(px(22.))
                     .h(px(56.))
                     .flex_1()
                     .accessibility_label(format!("{name}, {value}"))
@@ -730,8 +880,8 @@ impl Panel {
                             .child(name)
                             .child(div().text_xs().text_color(muted).child(value)),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_drawer(Some(drawer), cx);
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_drawer(Some(drawer), window, cx);
                     }))
             }))
     }
@@ -811,20 +961,29 @@ impl Panel {
         let mode = self.mode;
         let pills: Vec<_> = (0..present::CHANNELS.len())
             .map(|i| {
+                let contrast = self.contrast.is_some();
+                let chosen = contrast && present::is_solo(&controls, i);
+                let (fill, ink, hover) = if chosen {
+                    (palette.accent, palette.on_accent, palette.accent)
+                } else if contrast {
+                    (palette.bg, palette.text, palette.surface)
+                } else if i == mode {
+                    (palette.second, palette.on_second, palette.second)
+                } else {
+                    (palette.raised, palette.text, palette.raised)
+                };
                 let plain = ButtonCustomVariant::new(cx)
-                    .color(color(palette.bg))
-                    .foreground(color(palette.text))
-                    .hover(color(palette.surface))
-                    .active(color(palette.surface));
+                    .color(color(fill))
+                    .foreground(color(ink))
+                    .hover(color(hover))
+                    .active(color(hover));
                 Button::new(("pill", i))
                     .custom(plain)
                     .rounded(px(22.))
                     .h(px(44.))
-                    .border_1()
-                    .border_color(if i == mode {
-                        color(PALETTES[i].accent)
-                    } else {
-                        color(palette.line)
+                    .px(px(18.))
+                    .when(contrast, |pill| {
+                        pill.border_1().border_color(color(palette.text))
                     })
                     .accessibility_label(format!("{} noise", present::CHANNELS[i]))
                     .selected(present::is_solo(&controls, i))
@@ -836,7 +995,8 @@ impl Panel {
                                     .size(px(12.))
                                     .flex_none()
                                     .rounded_full()
-                                    .bg(color(PALETTES[i].accent)),
+                                    .bg(color(PALETTES[i].accent))
+                                    .when(contrast, |dot| dot.border_1().border_color(color(ink))),
                             )
                             .child(present::CHANNELS[i]),
                     )
@@ -861,18 +1021,20 @@ impl Panel {
         let countdown = present::countdown(self.session.read(cx).player.timer_remaining());
         let heading = |text: &'static str| div().text_base().child(text);
 
-        let header = h_flex()
-            .w_full()
+        let header = TitleBar::new()
             .h(px(64.))
-            .flex_none()
-            .justify_between()
-            .px_6()
-            .border_b_1()
-            .border_color(color(palette.line))
+            .bg(cx.theme().background)
+            .pl_6()
+            .border_b_0()
+            .when(self.contrast.is_some(), |header| {
+                header.border_b_1().border_color(color(palette.line))
+            })
             .child(div().text_sm().text_color(muted).child("Rainbow Noise"))
-            .child(self.colour_pills(cx))
+            .child(div().occlude().child(self.colour_pills(cx)))
             .child(
                 h_flex()
+                    .occlude()
+                    .pr_4()
                     .gap_2()
                     .child(self.font_button())
                     .child(Self::about_button())
@@ -907,6 +1069,7 @@ impl Panel {
             .flex_1()
             .h_full()
             .overflow_y_scroll()
+            .rounded(px(32.))
             .px_8()
             .py_6()
             .gap_3()
@@ -923,10 +1086,15 @@ impl Panel {
             .child(heading("Presets"))
             .child(self.presets_section(cx));
 
-        v_flex()
-            .size_full()
-            .child(header)
-            .child(h_flex().flex_1().min_h_0().child(player).child(tools))
+        v_flex().size_full().child(header).child(
+            h_flex()
+                .flex_1()
+                .min_h_0()
+                .pr_4()
+                .pb_4()
+                .child(player)
+                .child(tools),
+        )
     }
 
     fn drawer_sheet(&self, drawer: Drawer, cx: &mut Context<Self>) -> impl IntoElement {
@@ -943,24 +1111,33 @@ impl Panel {
         v_flex()
             .absolute()
             .inset_0()
+            .top(HEADER)
             .occlude()
             .child(
                 div()
                     .id("drawer-backdrop")
                     .flex_1()
-                    .on_click(cx.listener(|this, _, _, cx| this.open_drawer(None, cx)))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_drawer(None, window, cx);
+                    }))
                     .with_animation(("drawer-dim", opening), slide(), |backdrop, t| {
                         backdrop.bg(hsla(0., 0., 0., 0.55 * t))
                     }),
             )
             .child(
                 v_flex()
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                        if event.keystroke.key == "escape" {
+                            this.open_drawer(None, window, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
                     .w_full()
                     .gap_4()
                     .px_6()
                     .pt_4()
                     .pb_7()
-                    .rounded_t(px(24.))
+                    .rounded_t(px(32.))
                     .bg(color(palette.surface))
                     .child(
                         h_flex()
@@ -971,12 +1148,16 @@ impl Panel {
                                     .icon(IconName::Close)
                                     .ghost()
                                     .accessibility_label("Close")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.open_drawer(None, cx);
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.open_drawer(None, window, cx);
                                     })),
                             ),
                     )
                     .child(body)
+                    .when(self.contrast.is_some(), |sheet| {
+                        sheet.border_t_1().border_color(color(palette.line))
+                    })
+                    .focus_trap("drawer", &self.sheet_focus)
                     .with_animation(("drawer-sheet", opening), slide(), |sheet, t| {
                         sheet.relative().top(px(420. * (1. - t)))
                     }),
@@ -1006,6 +1187,8 @@ impl Render for Panel {
             ),
         };
         let root = v_flex()
+            .track_focus(&self.root_focus)
+            .on_key_down(cx.listener(Self::key_down))
             .relative()
             .size_full()
             .bg(cx.theme().background)
@@ -1016,12 +1199,11 @@ impl Render for Panel {
 
         let muted = cx.theme().muted_foreground;
         let header =
-            h_flex()
-                .w_full()
-                .h(px(56.))
-                .justify_between()
+            TitleBar::new()
+                .h(HEADER)
+                .bg(cx.theme().background)
+                .border_b_0()
                 .pl_6()
-                .pr_4()
                 .child(
                     div()
                         .text_sm()
@@ -1032,7 +1214,9 @@ impl Render for Panel {
                 )
                 .child(
                     h_flex()
-                        .gap_2()
+                        .occlude()
+                        .pr_2()
+                        .gap_1()
                         .child(self.font_button())
                         .child(Self::about_button())
                         .child(Button::new("full").label("Full mode").ghost().on_click(
@@ -1067,6 +1251,17 @@ impl Render for Panel {
     }
 }
 
+/// A soft light around a shape.
+fn glow(color: Hsla, blur: f32) -> BoxShadow {
+    BoxShadow {
+        color,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(blur),
+        spread_radius: px(0.),
+        inset: false,
+    }
+}
+
 /// The window, if one is open. The app can run without it.
 #[derive(Default)]
 struct MainWindow {
@@ -1098,6 +1293,8 @@ fn show_window(session: Entity<Session>, cx: &mut App) {
         )),
         titlebar: Some(TitlebarOptions {
             title: Some("Rainbow Noise".into()),
+            // No Windows caption: each view's header is the title bar.
+            appears_transparent: true,
             ..Default::default()
         }),
         ..Default::default()
