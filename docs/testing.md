@@ -24,3 +24,9 @@ On a Pixel, run the lock-screen check once on the built-in speaker and once on a
 - Graham reported that Rainbow Noise played through the night on a Bluetooth speaker with the phone unplugged and the screen off, exceeding the 30-minute Bluetooth playback check.
 - He heard one or two clicks and suspected the Bluetooth connection. The cause is unknown. The speaker model and Android and browser versions were not reported.
 - Still to verify in a screen-off test are playback through the built-in speaker, lock-screen media controls, and the Sleep Timer fade-out.
+
+### Screen-off playback fix, December 18, 2026
+
+- Graham reported that with the Pixel 10 Pro unplugged and the screen off, the web app stopped playing and started again on unlock.
+- The silent keepalive track was lengthened from 1 to 10 seconds (`c2e8de0`). Graham then reported that playback works and so do the lock-screen media controls.
+- The length of the retest, output device, Android and browser versions, and the Sleep Timer fade while locked were not recorded.
