@@ -483,7 +483,7 @@ function loadShortcutTimer() {
 function ensureKeepaliveAudio() {
   if (keepaliveAudio) return keepaliveAudio;
   const sampleRate = 8000;
-  const dataSize = sampleRate;
+  const dataSize = sampleRate * 10; // Chrome on Android ignores very short media.
   const buffer = new ArrayBuffer(44 + dataSize);
   const view = new DataView(buffer);
   const writeStr = (offset, str) => {
