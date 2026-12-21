@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=13">
+  <link rel="stylesheet" href="./style.css?v=16">
 </head>
 <body data-color="white" data-state="stopped">
   <header class="top">
@@ -126,6 +126,8 @@
     <h2 id="about-title">About Rainbow Noise</h2>
     <p>I got tired of hearing the same loop while trying to fall asleep. The eight-hour tracks I found often sounded thin on my phone, too. So I built Rainbow Noise to make its own sound as it plays. I’d love to turn it into a box you can plug in someday. For now, I use it to focus or sleep. Hope you enjoy it too.</p>
     <p class="note">To use a speaker or Bluetooth, choose it in your device’s audio settings.</p>
+    <p><a href="https://github.com/grahamton/rainbow-noise/releases/download/v0.1.0/rainbow-noise-app_0.1.0_x64-setup.exe">Download Rainbow Noise for Windows (x64)</a></p>
+    <p class="note">Version 0.1.0 is unsigned. Windows may show a SmartScreen warning. <a href="https://github.com/grahamton/rainbow-noise/releases/tag/v0.1.0">Release notes and checksum</a></p>
     <p class="note"><a href="https://rainbowfetch.com" rel="noopener">rainbowfetch.com</a> · <a href="mailto:graham@rainbowfetch.com">graham@rainbowfetch.com</a></p>
     <p class="note">Fonts, under the SIL Open Font License: <a href="./fonts/OFL-Figtree.txt">Figtree</a>, <a href="./fonts/OFL-OpenDyslexic.txt">OpenDyslexic</a>, <a href="./fonts/OFL-AtkinsonHyperlegibleNext.txt">Atkinson Hyperlegible Next</a>.</p>
     <form method="dialog" class="actions"><button type="submit" class="secondary" autofocus>Close</button></form>
@@ -151,6 +153,7 @@
     </form>
   </dialog>
 
-  <script type="module" src="./app.mjs?v=13"></script>
+  <script type="module" src="./app.mjs?v=16"></script>
+  <script type="module" src="./analytics.mjs"></script>
 </body>
 </html>

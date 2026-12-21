@@ -8,6 +8,7 @@ Rainbow Noise is a zero-build static Web Audio PWA designed for deployment on Cl
 - `app.mjs` handles UI controls, `localStorage` persistence, custom presets, Sleep Timer readout, font choice, silent WAV keepalive, `MediaSession` integration, Service Worker registration, and Play/Stop/Resume transport.
 - `worklet.mjs` registers the `rainbow-noise` AudioWorklet processor, runs audio-thread Sleep Timer fade-outs, and passes controls and output buffers to `dsp.mjs`.
 - `share.mjs` turns a mix into a link and back. `boot.js` applies the saved font before first paint.
+- `analytics.mjs` loads OpenPanel on the public site only. It never sends the address's query or hash.
 - `dsp.mjs` generates deterministic seeded mono audio (White, Pink, Brown, Green, Warmth, perceptual Volume) with zero browser API dependencies, serving as the reference for the Rust port in `native/noise-dsp`.
 - `test.mjs` exercises `dsp.mjs` and `share.mjs` directly in Node.
 - `manifest.webmanifest`, `sw.js`, `icon.svg`, `icon-192.png`, and `icon-512.png` provide offline-first PWA support.

@@ -215,3 +215,21 @@ for (const path of ['style.css', 'native/rainbow-noise-app/src/theme.rs']) {
   }
 }
 console.log('PASS: key text pairs across four web and four Windows palettes.');
+// Analytics: public site only, off for privacy signals, never the shared mix.
+{
+  const { startAnalytics } = await import('./analytics.mjs');
+  const run = (hostname, nav = {}) => {
+    const added = [];
+    const win = { location: { hostname, origin: 'https://' + hostname, pathname: '/', hash: '#mix=1,2,3,4,5' } };
+    const doc = { createElement: () => ({}), head: { append: el => added.push(el) } };
+    startAnalytics({ win, nav, doc });
+    return { added, calls: win.op?.q ?? [] };
+  };
+  assert.equal(run('localhost').added.length, 0);
+  assert.equal(run('noise.rainbowfetch.com', { doNotTrack: '1' }).added.length, 0);
+  assert.equal(run('noise.rainbowfetch.com', { globalPrivacyControl: true }).added.length, 0);
+  const live = run('noise.rainbowfetch.com');
+  assert.equal(live.added.length, 1);
+  assert.ok(!JSON.stringify(live.calls).includes('mix'));
+  console.log('analytics checks passed');
+}
