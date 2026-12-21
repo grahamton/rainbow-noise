@@ -267,3 +267,9 @@ dialog[open] { animation: grow .25s ease-out; }
   .dot { forced-color-adjust: none; border: 1px solid CanvasText; }
   .sheet, dialog, .tools { border: 1px solid CanvasText; }
 }
+
+/* Keep selection visible when fills and shadows are hard to distinguish. */
+button[aria-pressed="true"] {
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}

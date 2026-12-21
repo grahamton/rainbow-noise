@@ -529,12 +529,15 @@ impl Panel {
                     .gap(px(2.))
                     .child(
                         Button::new(("preset", i))
-                            .h(px(40.))
+                            .h(px(44.))
                             .rounded(px(20.))
                             .rounded_tr(px(6.))
                             .rounded_br(px(6.))
                             .label(preset.name.clone())
                             .selected(active)
+                            .when(active, |b| {
+                                b.border_2().border_color(color(self.shown.text))
+                            })
                             .when(active, |b| b.primary())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.apply_preset(i, window, cx);
@@ -543,7 +546,9 @@ impl Panel {
                     .child(
                         Button::new(("preset-edit", i))
                             .label("✎")
-                            .h(px(40.))
+                            .min_w(px(44.))
+                            .accessibility_label(format!("Edit {}", preset.name))
+                            .h(px(44.))
                             .rounded(px(20.))
                             .rounded_tl(px(6.))
                             .rounded_bl(px(6.))
@@ -625,7 +630,11 @@ impl Panel {
                             .h(px(44.))
                             .rounded(px(22.))
                             .selected(minutes == selected)
-                            .when(minutes == selected, |b| b.custom(chosen))
+                            .when(minutes == selected, |b| {
+                                b.custom(chosen)
+                                    .border_2()
+                                    .border_color(color(palette.text))
+                            })
                             .on_click(move |_, _, cx| {
                                 session.update(cx, |session, cx| {
                                     session.player.set_timer(Duration::from_secs(minutes * 60));
@@ -785,12 +794,10 @@ impl Panel {
             .map(|i| {
                 let contrast = self.contrast.is_some();
                 let chosen = contrast && present::is_solo(&controls, i);
-                let ring = if contrast {
-                    color(if chosen {
-                        self.shown.text
-                    } else {
-                        self.shown.bg
-                    })
+                let ring = if present::is_solo(&controls, i) {
+                    color(self.shown.text)
+                } else if contrast {
+                    color(self.shown.bg)
                 } else if i == mode {
                     color(PALETTES[i].accent).opacity(0.55)
                 } else {
@@ -824,6 +831,11 @@ impl Panel {
                     .child(
                         div()
                             .size(px(24.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(color(PALETTES[i].bg))
+                            .child(present::CHANNELS[i][..1].to_owned())
                             .flex_none()
                             .rounded_full()
                             .bg(color(PALETTES[i].accent))
@@ -925,6 +937,7 @@ impl Panel {
 
     /// Opens the font choice, each name in its own font.
     fn font_button(&self) -> Button {
+        let outline = color(self.shown.text);
         let session = self.session.clone();
         self.quiet(Button::new("font"))
             .label("Font")
@@ -942,7 +955,9 @@ impl Panel {
                                 .h(px(44.))
                                 .w_full()
                                 .selected(face == chosen)
-                                .when(face == chosen, |b| b.primary())
+                                .when(face == chosen, |b| {
+                                    b.primary().border_2().border_color(outline)
+                                })
                                 .when_some(face.family(), |b, family| b.font_family(family))
                                 .on_click(move |_, _, cx| {
                                     session.update(cx, |session, cx| {
@@ -988,6 +1003,9 @@ impl Panel {
                     .rounded(px(22.))
                     .h(px(44.))
                     .px(px(18.))
+                    .when(present::is_solo(&controls, i), |pill| {
+                        pill.border_2().border_color(color(palette.text))
+                    })
                     .when(contrast, |pill| {
                         pill.border_1().border_color(color(palette.text))
                     })

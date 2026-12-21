@@ -283,7 +283,8 @@ for (const radio of document.querySelectorAll('input[name="font"]')) {
 }
 
 // Past this width the tools are always open, so a sheet left open is closed.
-window.matchMedia('(min-width: 900px)').addEventListener('change', event => {
+const wide = window.matchMedia('(min-width: 900px)');
+wide.addEventListener('change', event => {
   if (!event.matches || !CSS.supports('selector(:popover-open)')) return;
   for (const sheet of document.querySelectorAll('.sheet:popover-open')) sheet.hidePopover();
 });
@@ -384,7 +385,11 @@ function openPresetDialog(existing = null) {
 $('save-preset').addEventListener('click', () => openPresetDialog(null));
 
 presetDialog.addEventListener('close', () => {
-  sheetToRestore?.showPopover();
+  if (sheetToRestore && !wide.matches) {
+    document.querySelector('button[popovertarget="sheet-presets"]:not(.close)').focus();
+    sheetToRestore.showPopover();
+    $('save-preset').focus();
+  }
   sheetToRestore = null;
   const action = presetDialog.returnValue;
   presetDialog.returnValue = '';

@@ -186,3 +186,32 @@ for (const bad of ['', '#mix=', '#mix=1,2,3,4', '#mix=1,2,3,4,101', '#mix=1,2,3,
 }
 
 console.log('PASS: spectra, RMS balance, warmth, volume curve, silence, startup snap, and 128-frame continuity.');
+
+import { readFileSync } from 'node:fs';
+
+function luminance(hex) {
+  const [r, g, b] = hex.match(/../g).map(pair => {
+    const v = parseInt(pair, 16) / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+for (const path of ['style.css', 'native/rainbow-noise-app/src/theme.rs']) {
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+  const blocks = source.match(/\{[^{}]*(?:--bg: #|bg: 0x)[^{}]*\}/g);
+  assert.equal(blocks.length, 4, path);
+  for (const block of blocks) {
+    const colors = {};
+    for (const [, key, hex] of block.matchAll(/([a-z][a-z_-]*): (?:#|0x)([\da-fA-F]{6})/g)) {
+      colors[key.replace('-', '_')] = luminance(hex);
+    }
+    for (const [ink, fill] of [['text', 'bg'], ['text', 'raised'], ['muted', 'surface'],
+      ['on_second', 'second'], ['bg', 'accent']]) {
+      const pair = [colors[ink], colors[fill]];
+      const ratio = (Math.max(...pair) + 0.05) / (Math.min(...pair) + 0.05);
+      assert.ok(ratio >= 4.5, [path, ink, fill, ratio].join(' '));
+    }
+  }
+}
+console.log('PASS: key text pairs across four web and four Windows palettes.');

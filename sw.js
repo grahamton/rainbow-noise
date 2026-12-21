@@ -1,4 +1,4 @@
-const CACHE = 'rainbow-noise-v14';
+const CACHE = 'rainbow-noise-v15';
 const ASSETS = [
   './',
   './style.css?v=13',
