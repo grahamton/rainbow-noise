@@ -113,6 +113,8 @@ npx wrangler deploy
 
 It deploys as Cloudflare Workers Static Assets. `.assetsignore` keeps development files off the site, and `_headers` sets caching and security headers.
 
+The public site counts page views and outgoing links with OpenPanel (`analytics.mjs`), without the shared mix or timer in the address, and not at all when the browser sends Global Privacy Control or Do Not Track.
+
 ## License
 
 [MIT](LICENSE). Use it, change it, share it.
