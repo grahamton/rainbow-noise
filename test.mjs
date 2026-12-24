@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { Noise, DEFAULT_CONTROLS } from './dsp.mjs';
 import { mixHash, parseMix } from './share.mjs';
+import { createPlaybackLog, formatStamp, LOG_KEY, ACTIVE_KEY } from './log.mjs';
 
 function measureBands(engine, rate, n = 32768, blocks = 16) {
   const bands = [125, 500, 1000, 2000, 4000];
@@ -232,4 +233,73 @@ console.log('PASS: key text pairs across four web and four Windows palettes.');
   assert.equal(live.added.length, 1);
   assert.ok(!JSON.stringify(live.calls).includes('mix'));
   console.log('analytics checks passed');
+}
+
+// Playback log.
+{
+  const makeStorage = () => {
+    const data = new Map();
+    return {
+      getItem: key => (data.has(key) ? data.get(key) : null),
+      setItem: (key, value) => data.set(key, String(value)),
+      removeItem: key => data.delete(key)
+    };
+  };
+
+  assert.equal(formatStamp(new Date(2026, 11, 23, 8, 5, 9)), '2026-12-23 08:05:09');
+
+  const storage = makeStorage();
+  let tick = 0;
+  const log = createPlaybackLog({
+    storage,
+    now: () => new Date(2026, 11, 23, 0, 0, tick++),
+    limit: 3
+  });
+  assert.deepEqual(log.entries(), []);
+  assert.equal(log.checkUncleanExit(), null);
+
+  log.record('one');
+  log.record('two');
+  log.record('three');
+  log.record('four');
+  assert.deepEqual(log.entries(), [
+    '2026-12-23 00:00:01 two',
+    '2026-12-23 00:00:02 three',
+    '2026-12-23 00:00:03 four'
+  ]);
+  assert.equal(log.format(), log.entries().join('\n'));
+
+  log.setActive(true);
+  assert.equal(storage.getItem(ACTIVE_KEY), '2026-12-23 00:00:04');
+  assert.equal(log.checkUncleanExit(), '2026-12-23 00:00:04');
+  assert.equal(storage.getItem(ACTIVE_KEY), null);
+  assert.equal(log.entries().at(-1), '2026-12-23 00:00:05 previous session ended while playing (since 2026-12-23 00:00:04)');
+  assert.equal(log.checkUncleanExit(), null);
+
+  log.setActive(true);
+  log.setActive(false);
+  assert.equal(log.checkUncleanExit(), null);
+
+  log.clear();
+  assert.deepEqual(log.entries(), []);
+  assert.equal(storage.getItem(LOG_KEY), null);
+  assert.equal(storage.getItem(ACTIVE_KEY), null);
+
+  storage.setItem(LOG_KEY, '{not json');
+  assert.deepEqual(log.entries(), []);
+  assert.doesNotThrow(() => log.record('recovered'));
+  assert.equal(log.entries().length, 1);
+
+  const throwing = {
+    getItem: () => { throw new Error('blocked'); },
+    setItem: () => { throw new Error('blocked'); },
+    removeItem: () => { throw new Error('blocked'); }
+  };
+  const safeLog = createPlaybackLog({ storage: throwing, now: () => new Date(2026, 11, 23, 1, 2, 3) });
+  assert.deepEqual(safeLog.entries(), []);
+  assert.equal(safeLog.record('event'), '2026-12-23 01:02:03 event');
+  assert.doesNotThrow(() => safeLog.setActive(true));
+  assert.equal(safeLog.checkUncleanExit(), null);
+  assert.doesNotThrow(() => safeLog.clear());
+  console.log('playback log checks passed');
 }

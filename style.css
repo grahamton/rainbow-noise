@@ -138,7 +138,7 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bo
 .preset svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 .save { background: color-mix(in srgb, var(--raised) 55%, transparent); padding: 0 18px; }
 
-dialog { width: min(420px, calc(100% - 32px)); padding: 24px; border: 0; border-radius: 32px; box-shadow: 0 24px 64px rgb(0 0 0 / .5); background: var(--surface); color: var(--text); }
+dialog { width: min(420px, calc(100% - 32px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow: auto; padding: 24px; border: 0; border-radius: 32px; box-shadow: 0 24px 64px rgb(0 0 0 / .5); background: var(--surface); color: var(--text); }
 dialog::backdrop { background: rgb(0 0 0 / .55); }
 dialog h2 { font-size: 1.25rem; }
 dialog p, .field, .fonts { margin: 16px 0 0; }
@@ -159,6 +159,12 @@ dialog p, .field, .fonts { margin: 16px 0 0; }
 .share-link { min-height: 44px; width: 100%; padding: 0 16px; border-radius: 16px; border: 1px solid var(--edge); background: var(--bg); }
 .update { margin-top: 16px; }
 .update button { width: 100%; margin-top: 8px; }
+.log-panel { margin-top: 16px; }
+.log-panel summary { padding: 10px 0; cursor: pointer; color: var(--muted); font-size: 0.875rem; }
+.log-panel p { margin-top: 4px; }
+.log-output { margin: 8px 0 0; max-height: 180px; overflow: auto; padding: 12px; border: 1px solid var(--edge); border-radius: 16px; background: var(--bg); color: var(--text); font: 0.75rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.log-actions button { padding: 0 16px; }
 #font-dialog .actions, #about-dialog .actions { justify-content: flex-start; }
 
 @media (max-width: 899px) {
@@ -261,7 +267,7 @@ dialog[open] { animation: grow .25s ease-out; }
 
 /* Windows high contrast and other forced palettes drop fills and shadows. */
 @media (forced-colors: active) {
-  button, .dots button, .field input { border: 1px solid ButtonBorder; }
+  button, .dots button, .field input, .log-output { border: 1px solid ButtonBorder; }
   :root .pill[aria-pressed="true"], :root .segments button[aria-pressed="true"], :root .dots button[aria-pressed="true"], :root .preset button[aria-pressed="true"], :root .preset.active button { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
   input[type="range"] { -webkit-appearance: auto; appearance: auto; }
   .dot { forced-color-adjust: none; border: 1px solid CanvasText; }

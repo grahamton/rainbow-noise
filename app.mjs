@@ -1,5 +1,6 @@
 import { DEFAULT_CONTROLS } from './dsp.mjs';
 import { mixHash, parseMix } from './share.mjs';
+import { createPlaybackLog } from './log.mjs';
 
 const $ = id => document.getElementById(id);
 
@@ -13,6 +14,7 @@ const FONT_KEY = 'rainbow-noise-font';
 const FONTS = ['figtree', 'opendyslexic', 'atkinson', 'system'];
 
 const values = loadSavedState();
+const log = createPlaybackLog();
 let presets = loadPresets();
 let timerStep = 0;
 let timerEndMs = 0;
@@ -261,14 +263,73 @@ async function handleTimerExpired() {
   timerEndMs = 0;
   stopTimerTicker();
   timerDone = true;
+  log.record('timer ended');
   await closeAudio();
   updateTransportUI();
 }
 
-for (const [buttonId, dialogId] of [['open-about', 'about-dialog'], ['open-font', 'font-dialog']]) {
-  $(buttonId).addEventListener('click', () => $(dialogId).showModal());
-  $(dialogId).addEventListener('close', () => $(buttonId).focus());
+function renderLog() {
+  const output = $('log-output');
+  output.textContent = log.format() || 'No events recorded yet.';
+  output.scrollTop = output.scrollHeight;
 }
+
+let logStatusTimer = null;
+let lastLogMessage = '';
+
+function reportLogStatus(text) {
+  const status = $('log-status');
+  clearTimeout(logStatusTimer);
+  let message = text;
+  if (message === lastLogMessage) message += '\u00A0';
+  lastLogMessage = message;
+  status.textContent = '';
+  requestAnimationFrame(() => {
+    status.textContent = message;
+  });
+  logStatusTimer = setTimeout(() => {
+    status.textContent = '';
+  }, 2000);
+}
+
+for (const [buttonId, dialogId] of [['open-about', 'about-dialog'], ['open-font', 'font-dialog']]) {
+  $(buttonId).addEventListener('click', () => {
+    if (dialogId === 'about-dialog') renderLog();
+    $(dialogId).showModal();
+  });
+  $(dialogId).addEventListener('close', () => {
+    if (dialogId === 'about-dialog') {
+      $('log-panel').open = false;
+      clearTimeout(logStatusTimer);
+      $('log-status').textContent = '';
+    }
+    $(buttonId).focus();
+  });
+}
+
+$('log-panel').addEventListener('toggle', () => {
+  if ($('log-panel').open) renderLog();
+});
+
+$('copy-log').addEventListener('click', async () => {
+  const text = log.format();
+  if (!text) {
+    reportLogStatus('Nothing to copy');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    reportLogStatus('Copied');
+  } catch {
+    reportLogStatus('Copy failed');
+  }
+});
+
+$('clear-log').addEventListener('click', () => {
+  log.clear();
+  renderLog();
+  reportLogStatus('Cleared');
+});
 
 // Font choice. The page's head applies the saved one before anything is drawn.
 const savedFont = document.documentElement.dataset.font;
@@ -518,9 +579,21 @@ function ensureKeepaliveAudio() {
   keepaliveAudio.volume = 0.001;
 
   keepaliveAudio.addEventListener('pause', () => {
-    if (keepaliveAudio.paused) pausePlayback();
+    if (keepaliveAudio.paused) pausePlayback(`keepalive paused (ctx=${context?.state ?? 'none'})`);
+  });
+  keepaliveAudio.addEventListener('error', () => {
+    log.record(`keepalive error ${keepaliveAudio.error?.code ?? 'unknown'}`);
+  });
+  keepaliveAudio.addEventListener('ended', () => {
+    log.record('keepalive ended');
   });
   return keepaliveAudio;
+}
+
+function startKeepalive() {
+  ensureKeepaliveAudio().play().catch(err => {
+    log.record(`keepalive play failed: ${err?.name || err}`);
+  });
 }
 
 function updateMediaMetadata() {
@@ -544,16 +617,21 @@ function setMediaPlaybackState(state) {
 
 if ('mediaSession' in navigator) {
   // Media play events can also come from devices. Start and resume from the panel.
-  navigator.mediaSession.setActionHandler('play', () => {});
-  navigator.mediaSession.setActionHandler('pause', pausePlayback);
+  navigator.mediaSession.setActionHandler('play', () => {
+    log.record(`media-session play ignored (ctx=${context?.state ?? 'none'})`);
+  });
+  navigator.mediaSession.setActionHandler('pause', () => pausePlayback('media-session pause'));
   navigator.mediaSession.setActionHandler('stop', () => {
     if (context) {
-      stopPlayback();
+      stopPlayback('media-session stop');
     }
   });
 }
 
 document.addEventListener('visibilitychange', () => {
+  if (context) {
+    log.record(document.hidden ? 'hidden' : `visible (ctx=${context.state}, keepalive=${keepaliveAudio?.paused ? 'paused' : 'playing'})`);
+  }
   if (document.hidden) {
     stopTimerTicker();
   } else if (context?.state === 'running' && timerEndMs > 0) {
@@ -576,9 +654,14 @@ function muteOutput(now = context.currentTime) {
   gain.gain.setValueAtTime(0, now);
 }
 
-function pausePlayback() {
+function pausePlayback(reason = 'paused') {
   if (!context || context.state === 'closed') return;
+  const alreadyPaused = resumeRequired;
   resumeRequired = true;
+  if (!alreadyPaused) {
+    log.record(`paused: ${reason} (hidden=${document.hidden})`);
+    log.setActive(false);
+  }
   muteOutput();
   keepaliveAudio?.pause();
   if (context.state !== 'suspended') context.suspend().catch(() => {});
@@ -601,6 +684,7 @@ async function closeAudio() {
   resumeRequired = false;
   stopTimerTicker();
   timerEndMs = 0;
+  log.setActive(false);
   keepaliveAudio?.pause();
   if (old && old.state !== 'closed') {
     await old.close();
@@ -608,10 +692,11 @@ async function closeAudio() {
   updateTimerDisplay();
 }
 
-async function stopPlayback() {
+async function stopPlayback(reason = 'stop') {
   if (busy || !context) return;
   busy = true;
   $('play').disabled = true;
+  log.record(reason);
   try {
     if (context.state === 'running' && gain) {
       const now = context.currentTime;
@@ -640,18 +725,23 @@ async function togglePlayback() {
         await handleTimerExpired();
         return;
       }
+      log.record(`resume from ${context.state}`);
       muteOutput();
-      ensureKeepaliveAudio().play().catch(() => {});
+      startKeepalive();
       await context.resume();
       syncRemainingTimerToWorklet();
-      if (context?.state === 'running') fadeIn();
+      if (context?.state === 'running') {
+        fadeIn();
+        log.setActive(true);
+      }
       if (timerEndMs > 0) startTimerTicker();
       updateTransportUI();
     } else {
       if (!window.isSecureContext || !window.AudioContext) {
         throw Error('Open on HTTPS or localhost.');
       }
-      ensureKeepaliveAudio().play().catch(() => {});
+      log.record('start');
+      startKeepalive();
       context = new AudioContext();
       await context.resume();
       if (!context.audioWorklet) {
@@ -671,7 +761,11 @@ async function togglePlayback() {
       gain = context.createGain();
       gain.gain.value = 0;
       source.connect(gain).connect(context.destination);
-      if (context.state === 'running') fadeIn();
+      if (context.state === 'running') {
+        fadeIn();
+        log.record(`running ${context.sampleRate}Hz`);
+        log.setActive(true);
+      }
 
       const active = context;
       source.port.onmessage = e => {
@@ -685,6 +779,7 @@ async function togglePlayback() {
 
       source.onprocessorerror = async () => {
         if (context === active) {
+          log.record('worklet processor error');
           await closeAudio();
           failure = 'Audio error · press Play to retry';
           updateTransportUI();
@@ -694,8 +789,11 @@ async function togglePlayback() {
       context.onstatechange = () => {
         if (context !== active) return;
         if (active.state === 'interrupted' || active.state === 'suspended') {
-          pausePlayback();
+          pausePlayback(`context ${active.state} (keepalive=${keepaliveAudio?.paused ? 'paused' : 'playing'})`);
         } else {
+          if (resumeRequired) {
+            log.record(`context ${active.state} while paused (hidden=${document.hidden})`);
+          }
           updateTransportUI();
         }
       };
@@ -707,6 +805,7 @@ async function togglePlayback() {
       updateTransportUI();
     }
   } catch (error) {
+    log.record(`start failed: ${error.message}`);
     await closeAudio();
     failure = error.message;
     updateTransportUI();
@@ -737,14 +836,18 @@ document.addEventListener('keydown', event => {
   togglePlayback();
 });
 
-window.addEventListener('pagehide', () => {
+window.addEventListener('pagehide', event => {
   if (!context) return;
+  log.record(`pagehide (persisted=${event.persisted})`);
   muteOutput();
   closeAudio().catch(() => {});
   updateTransportUI();
 });
 
 // Initial UI sync & offline Service Worker registration.
+log.checkUncleanExit();
+const displayMode = window.matchMedia?.('(display-mode: standalone)').matches ? 'standalone' : 'browser';
+log.record(`open ${displayMode} (${document.hidden ? 'hidden' : 'visible'})`);
 updateControlsUI();
 updateTransportUI();
 loadSharedMix();

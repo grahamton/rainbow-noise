@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=16">
+  <link rel="stylesheet" href="./style.css?v=17">
 </head>
 <body data-color="white" data-state="stopped">
   <header class="top">
@@ -130,6 +130,16 @@
     <p class="note">Version 0.1.0 is unsigned. Windows may show a SmartScreen warning. <a href="https://github.com/grahamton/rainbow-noise/releases/tag/v0.1.0">Release notes and checksum</a></p>
     <p class="note"><a href="https://rainbowfetch.com" rel="noopener">rainbowfetch.com</a> · <a href="mailto:graham@rainbowfetch.com">graham@rainbowfetch.com</a></p>
     <p class="note">Fonts, under the SIL Open Font License: <a href="./fonts/OFL-Figtree.txt">Figtree</a>, <a href="./fonts/OFL-OpenDyslexic.txt">OpenDyslexic</a>, <a href="./fonts/OFL-AtkinsonHyperlegibleNext.txt">Atkinson Hyperlegible Next</a>.</p>
+    <details class="log-panel" id="log-panel">
+      <summary>Playback log</summary>
+      <p class="note">Stored on this device only, to check overnight playback.</p>
+      <pre id="log-output" class="log-output" tabindex="0"></pre>
+      <div class="log-actions">
+        <button type="button" id="copy-log" class="secondary">Copy log</button>
+        <button type="button" id="clear-log" class="secondary">Clear</button>
+        <span id="log-status" class="note" role="status"></span>
+      </div>
+    </details>
     <form method="dialog" class="actions"><button type="submit" class="secondary" autofocus>Close</button></form>
   </dialog>
 
@@ -153,7 +163,7 @@
     </form>
   </dialog>
 
-  <script type="module" src="./app.mjs?v=16"></script>
+  <script type="module" src="./app.mjs?v=17"></script>
   <script type="module" src="./analytics.mjs"></script>
 </body>
 </html>

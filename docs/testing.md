@@ -30,3 +30,10 @@ On a Pixel, run the lock-screen check once on the built-in speaker and once on a
 - Graham reported that with the Pixel 10 Pro unplugged and the screen off, the web app stopped playing and started again on unlock.
 - The silent keepalive track was lengthened from 1 to 10 seconds (`c2e8de0`). Graham then reported that playback works and so do the lock-screen media controls.
 - The length of the retest, output device, Android and browser versions, and the Sleep Timer fade while locked were not recorded.
+
+### Overnight phone-speaker playback stop, December 23, 2026
+
+- Graham reported that the installed web app stopped overnight on the Pixel 10 Pro using the built-in phone speaker on battery. This was the first time it had happened.
+- It did not automatically resume on unlock; it appeared paused, and playback started again after pressing Play.
+- The Android and browser versions, Chrome battery setting, exact stop time, and whether an update or notification occurred overnight were not recorded.
+- Added a local playback event log (`log.mjs`, viewable under **About → Playback log**) to capture pause reasons, keepalive failures, visibility changes, and unclean exits on future overnight runs.

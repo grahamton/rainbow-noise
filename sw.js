@@ -1,10 +1,11 @@
-const CACHE = 'rainbow-noise-v16';
+const CACHE = 'rainbow-noise-v17';
 const ASSETS = [
   './',
-  './style.css?v=16',
-  './app.mjs?v=16',
+  './style.css?v=17',
+  './app.mjs?v=17',
   './dsp.mjs',
   './share.mjs',
+  './log.mjs',
   './boot.js',
   './analytics.mjs',
   './worklet.mjs',
