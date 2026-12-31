@@ -6,3 +6,9 @@
 
 /sw.js
   Cache-Control: no-cache
+
+/fonts/OFL-OpenDyslexic.txt
+  Link: <https://noise.rainbowfetch.com/fonts/OFL-OpenDyslexic.txt>; rel="canonical"
+
+/fonts/OFL-Figtree.txt
+  Link: <https://noise.rainbowfetch.com/fonts/OFL-Figtree.txt>; rel="canonical"
